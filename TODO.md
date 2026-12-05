@@ -32,4 +32,5 @@
 - [ ] 🧍 **Spy essentials: encrypt the saved deleted messages?** `S` `think`: my pick is encrypted under the local passcode (AyuGram keeps them in plaintext)
 
 ## 📋 Backlog
+- [ ] 🤖 **Patch: no media auto-play or preview from non-contacts** `M`: for an old phone with frozen drivers, where media from strangers is the main remote route
 - [ ] 🤖 **Desktop: send and move to trash** `M`: right-click send in the file box; files go to the desktop trash after upload
