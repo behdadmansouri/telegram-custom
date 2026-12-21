@@ -9,22 +9,23 @@ Subject: [PATCH] Hide premium custom emoji sets from the picker without
  1 file changed, 5 insertions(+), 1 deletion(-)
 
 diff --git a/Telegram/SourceFiles/chat_helpers/emoji_list_widget.cpp b/Telegram/SourceFiles/chat_helpers/emoji_list_widget.cpp
-index 7185af0a..967032a1 100644
+index 181c877ec..11d3e8d14 100644
 --- a/Telegram/SourceFiles/chat_helpers/emoji_list_widget.cpp
 +++ b/Telegram/SourceFiles/chat_helpers/emoji_list_widget.cpp
-@@ -3514,7 +3514,11 @@ void EmojiListWidget::refreshCustom() {
- 	auto old = base::take(_custom);
+@@ -3619,8 +3619,12 @@ void EmojiListWidget::refreshCustom() {
  	const auto session = &this->session();
  	const auto premiumPossible = session->premiumPossible();
--	const auto onlyUnicodeEmoji = _onlyUnicodeEmoji || !premiumPossible;
+ 	const auto allCustomEmojiPremium = _features.allCustomEmojiPremium;
 +	// telegram-custom: without Premium, hide sets we can't send instead of
 +	// showing them locked. Free and group sets stay.
-+	const auto onlyUnicodeEmoji = _onlyUnicodeEmoji
-+		|| !premiumPossible
-+		|| (!session->premium() && !_allowWithoutPremium);
+ 	const auto onlyUnicodeEmoji = _onlyUnicodeEmoji
+-		|| (!allCustomEmojiPremium && !premiumPossible);
++		|| (!allCustomEmojiPremium && !premiumPossible)
++		|| (!session->premium()
++			&& (allCustomEmojiPremium || !_allowWithoutPremium));
  	const auto premiumMayBeBought = (!onlyUnicodeEmoji)
- 		&& premiumPossible
+ 		&& (allCustomEmojiPremium || premiumPossible)
  		&& !session->premium()
 -- 
-2.55.0
+2.56.1
 

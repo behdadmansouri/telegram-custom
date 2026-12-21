@@ -30,6 +30,7 @@ settings under Advanced -> Automatic media download -> Media trust.
  .../SourceFiles/data/data_photo_media.cpp     |   5 +
  .../SourceFiles/data/data_reply_preview.cpp   |   6 +-
  Telegram/SourceFiles/data/data_stories.cpp    |   6 +
+ .../dialogs/ui/dialogs_news_row.cpp           |  17 +-
  Telegram/SourceFiles/history/history.cpp      |   2 +
  .../view/media/history_view_document.cpp      |   9 +-
  .../history/view/media/history_view_gif.cpp   |  13 +-
@@ -40,16 +41,16 @@ settings under Advanced -> Automatic media download -> Media trust.
  .../ui/image/image_location_factory.cpp       |   4 +
  .../SourceFiles/window/section_widget.cpp     |   7 +-
  .../SourceFiles/window/window_peer_menu.cpp   |  14 +
- 23 files changed, 994 insertions(+), 16 deletions(-)
+ 24 files changed, 1009 insertions(+), 18 deletions(-)
  create mode 100644 Telegram/SourceFiles/custom/custom_trust.cpp
  create mode 100644 Telegram/SourceFiles/custom/custom_trust.h
  create mode 100644 Telegram/SourceFiles/custom/custom_trust_rules.h
 
 diff --git a/Telegram/CMakeLists.txt b/Telegram/CMakeLists.txt
-index 92810ff6..4fe4827b 100644
+index 6417262fb..e2ef779a6 100644
 --- a/Telegram/CMakeLists.txt
 +++ b/Telegram/CMakeLists.txt
-@@ -543,6 +543,9 @@ PRIVATE
+@@ -688,6 +688,9 @@ PRIVATE
      chat_helpers/ttl_media_layer_widget.h
      custom/custom_settings.cpp
      custom/custom_settings.h
@@ -60,7 +61,7 @@ index 92810ff6..4fe4827b 100644
      core/application.h
      core/proxy_rotation_manager.cpp
 diff --git a/Telegram/SourceFiles/calls/calls_call.cpp b/Telegram/SourceFiles/calls/calls_call.cpp
-index 4edd70be..5962fa8b 100644
+index b1b6a49ab..5c8ba8172 100644
 --- a/Telegram/SourceFiles/calls/calls_call.cpp
 +++ b/Telegram/SourceFiles/calls/calls_call.cpp
 @@ -6,6 +6,7 @@ For license and copyright information please follow this link:
@@ -70,8 +71,8 @@ index 4edd70be..5962fa8b 100644
 +#include "custom/custom_trust.h" // telegram-custom
  
  #include "apiwrap.h"
- #include "base/openssl_help.h"
-@@ -353,7 +354,9 @@ void Call::startOutgoing() {
+ #include "base/platform/base_platform_info.h"
+@@ -395,7 +396,9 @@ void Call::startOutgoing() {
  		MTP_int(base::RandomValue<int32>()),
  		MTP_bytes(_gaHash),
  		MTP_phoneCallProtocol(
@@ -82,7 +83,7 @@ index 4edd70be..5962fa8b 100644
  				| MTPDphoneCallProtocol::Flag::f_udp_reflector),
  			MTP_int(kMinLayer),
  			MTP_int(tgcalls::Meta::MaxLayer()),
-@@ -487,7 +490,9 @@ void Call::actuallyAnswer() {
+@@ -529,7 +532,9 @@ void Call::actuallyAnswer() {
  		MTP_inputPhoneCall(MTP_long(_id), MTP_long(_accessHash)),
  		MTP_bytes(_gb),
  		MTP_phoneCallProtocol(
@@ -93,7 +94,7 @@ index 4edd70be..5962fa8b 100644
  				| MTPDphoneCallProtocol::Flag::f_udp_reflector),
  			MTP_int(kMinLayer),
  			MTP_int(tgcalls::Meta::MaxLayer()),
-@@ -971,7 +976,9 @@ void Call::confirmAcceptedCall(const MTPDphoneCallAccepted &call) {
+@@ -1095,7 +1100,9 @@ void Call::confirmAcceptedCall(const MTPDphoneCallAccepted &call) {
  		MTP_bytes(_ga),
  		MTP_long(_keyFingerprint),
  		MTP_phoneCallProtocol(
@@ -104,7 +105,7 @@ index 4edd70be..5962fa8b 100644
  				| MTPDphoneCallProtocol::Flag::f_udp_reflector),
  			MTP_int(kMinLayer),
  			MTP_int(tgcalls::Meta::MaxLayer()),
-@@ -1048,6 +1055,8 @@ void Call::createAndStartController(const MTPDphoneCall &call) {
+@@ -1175,6 +1182,8 @@ void Call::createAndStartController(const MTPDphoneCall &call) {
  	LOG(("Call Info: Creating instance with version '%1', allowP2P: %2").arg(
  		QString::fromUtf8(version),
  		Logs::b(call.is_p2p_allowed())));
@@ -113,7 +114,7 @@ index 4edd70be..5962fa8b 100644
  
  	const auto versionString = version.toStdString();
  	const auto &settings = Core::App().settings();
-@@ -1087,7 +1096,8 @@ void Call::createAndStartController(const MTPDphoneCall &call) {
+@@ -1214,7 +1223,8 @@ void Call::createAndStartController(const MTPDphoneCall &call) {
  				= serverConfig.callConnectTimeoutMs / 1000.,
  			.receiveTimeout = serverConfig.callPacketTimeoutMs / 1000.,
  			.dataSaving = tgcalls::DataSaving::Never,
@@ -124,7 +125,7 @@ index 4edd70be..5962fa8b 100644
  			.enableNS = true,
  			.enableAGC = true,
 diff --git a/Telegram/SourceFiles/custom/custom_settings.cpp b/Telegram/SourceFiles/custom/custom_settings.cpp
-index 425da95c..21469a44 100644
+index 425da95c5..21469a449 100644
 --- a/Telegram/SourceFiles/custom/custom_settings.cpp
 +++ b/Telegram/SourceFiles/custom/custom_settings.cpp
 @@ -45,7 +45,12 @@ void Save() {
@@ -142,7 +143,7 @@ index 425da95c..21469a44 100644
  
 diff --git a/Telegram/SourceFiles/custom/custom_trust.cpp b/Telegram/SourceFiles/custom/custom_trust.cpp
 new file mode 100644
-index 00000000..ea0cf012
+index 000000000..ea0cf012d
 --- /dev/null
 +++ b/Telegram/SourceFiles/custom/custom_trust.cpp
 @@ -0,0 +1,667 @@
@@ -815,7 +816,7 @@ index 00000000..ea0cf012
 +} // namespace Custom
 diff --git a/Telegram/SourceFiles/custom/custom_trust.h b/Telegram/SourceFiles/custom/custom_trust.h
 new file mode 100644
-index 00000000..feb9715d
+index 000000000..feb9715dc
 --- /dev/null
 +++ b/Telegram/SourceFiles/custom/custom_trust.h
 @@ -0,0 +1,79 @@
@@ -900,7 +901,7 @@ index 00000000..feb9715d
 +} // namespace Custom
 diff --git a/Telegram/SourceFiles/custom/custom_trust_rules.h b/Telegram/SourceFiles/custom/custom_trust_rules.h
 new file mode 100644
-index 00000000..45f3c0ec
+index 000000000..45f3c0ec2
 --- /dev/null
 +++ b/Telegram/SourceFiles/custom/custom_trust_rules.h
 @@ -0,0 +1,114 @@
@@ -1019,7 +1020,7 @@ index 00000000..45f3c0ec
 +
 +} // namespace Custom::TrustRules
 diff --git a/Telegram/SourceFiles/data/data_auto_download.cpp b/Telegram/SourceFiles/data/data_auto_download.cpp
-index f11ab7c6..cfdd6f78 100644
+index 5a92f9bf8..2e35b4b7a 100644
 --- a/Telegram/SourceFiles/data/data_auto_download.cpp
 +++ b/Telegram/SourceFiles/data/data_auto_download.cpp
 @@ -6,6 +6,7 @@ For license and copyright information please follow this link:
@@ -1028,8 +1029,8 @@ index f11ab7c6..cfdd6f78 100644
  #include "data/data_auto_download.h"
 +#include "custom/custom_trust.h" // telegram-custom
  
+ #include "data/data_document.h"
  #include "data/data_peer.h"
- #include "data/data_photo.h"
 @@ -371,6 +372,9 @@ bool Should(
  	if (document->sticker()) {
  		return true;
@@ -1071,7 +1072,7 @@ index f11ab7c6..cfdd6f78 100644
  	if (override == Override::ForceDeny) {
  		return false;
 diff --git a/Telegram/SourceFiles/data/data_document.cpp b/Telegram/SourceFiles/data/data_document.cpp
-index 567643f2..f8eccf53 100644
+index bf65fc6e2..03b062c9f 100644
 --- a/Telegram/SourceFiles/data/data_document.cpp
 +++ b/Telegram/SourceFiles/data/data_document.cpp
 @@ -6,6 +6,7 @@ For license and copyright information please follow this link:
@@ -1080,9 +1081,9 @@ index 567643f2..f8eccf53 100644
  #include "data/data_document.h"
 +#include "custom/custom_trust.h" // telegram-custom
  
- #include "data/data_document_resolver.h"
- #include "data/data_session.h"
-@@ -1295,6 +1296,9 @@ void DocumentData::save(
+ #include "base/base_file_utilities.h"
+ #include "base/options.h"
+@@ -1317,6 +1318,9 @@ void DocumentData::save(
  				autoLoading,
  				cacheTag());
  		} else if (!_access && !_url.isEmpty()) {
@@ -1093,7 +1094,7 @@ index 567643f2..f8eccf53 100644
  				&session(),
  				_url,
 diff --git a/Telegram/SourceFiles/data/data_document_media.cpp b/Telegram/SourceFiles/data/data_document_media.cpp
-index e6419e7c..145633e2 100644
+index c4cf59d36..dbb8dd49e 100644
 --- a/Telegram/SourceFiles/data/data_document_media.cpp
 +++ b/Telegram/SourceFiles/data/data_document_media.cpp
 @@ -6,6 +6,7 @@ For license and copyright information please follow this link:
@@ -1102,9 +1103,9 @@ index e6419e7c..145633e2 100644
  #include "data/data_document_media.h"
 +#include "custom/custom_trust.h" // telegram-custom
  
- #include "data/data_document.h"
- #include "data/data_document_resolver.h"
-@@ -303,6 +304,7 @@ void DocumentMedia::checkStickerLarge() {
+ #include "core/application.h"
+ #include "core/core_settings.h"
+@@ -364,6 +365,7 @@ Image *DocumentMedia::getStickerLargeNow() {
  void DocumentMedia::automaticLoad(
  		Data::FileOrigin origin,
  		const HistoryItem *item) {
@@ -1113,7 +1114,7 @@ index e6419e7c..145633e2 100644
  		|| loaded()
  		|| _owner->uploading()
 diff --git a/Telegram/SourceFiles/data/data_media_types.cpp b/Telegram/SourceFiles/data/data_media_types.cpp
-index 3f64b411..61f02340 100644
+index 788488a3d..481dc07f6 100644
 --- a/Telegram/SourceFiles/data/data_media_types.cpp
 +++ b/Telegram/SourceFiles/data/data_media_types.cpp
 @@ -6,6 +6,7 @@ For license and copyright information please follow this link:
@@ -1122,9 +1123,9 @@ index 3f64b411..61f02340 100644
  #include "data/data_media_types.h"
 +#include "custom/custom_trust.h" // telegram-custom
  
- #include "base/random.h"
- #include "boxes/send_credits_box.h" // CreditsEmoji.
-@@ -246,7 +247,9 @@ template <typename MediaType>
+ #include "api/api_sending.h"
+ #include "api/api_transcribes.h"
+@@ -247,7 +248,9 @@ template <typename MediaType>
  			readyCacheKey,
  		};
  	}
@@ -1136,7 +1137,7 @@ index 3f64b411..61f02340 100644
  	if (const auto blurred = media->thumbnailInline()) {
  		return { PreparePreviewImage(blurred, radius, spoiler), simple };
 diff --git a/Telegram/SourceFiles/data/data_photo_media.cpp b/Telegram/SourceFiles/data/data_photo_media.cpp
-index fc685bfb..c2e7d3fc 100644
+index 99a0d2c45..0584279e0 100644
 --- a/Telegram/SourceFiles/data/data_photo_media.cpp
 +++ b/Telegram/SourceFiles/data/data_photo_media.cpp
 @@ -6,6 +6,7 @@ For license and copyright information please follow this link:
@@ -1147,7 +1148,7 @@ index fc685bfb..c2e7d3fc 100644
  
  #include "data/data_file_origin.h"
  #include "data/data_session.h"
-@@ -154,6 +155,9 @@ bool PhotoMedia::autoLoadThumbnailAllowed(not_null<PeerData*> peer) const {
+@@ -155,6 +156,9 @@ bool PhotoMedia::autoLoadThumbnailAllowed(not_null<PeerData*> peer) const {
  	if (loaded() || _owner->cancelled()) {
  		return false;
  	}
@@ -1157,7 +1158,7 @@ index fc685bfb..c2e7d3fc 100644
  	return _owner->hasExact(PhotoSize::Small)
  		|| _owner->hasExact(PhotoSize::Thumbnail)
  		|| AutoDownload::Should(
-@@ -166,6 +170,7 @@ void PhotoMedia::automaticLoad(
+@@ -167,6 +171,7 @@ void PhotoMedia::automaticLoad(
  		FileOrigin origin,
  		const HistoryItem *item) {
  	if (item) {
@@ -1166,7 +1167,7 @@ index fc685bfb..c2e7d3fc 100644
  	}
  }
 diff --git a/Telegram/SourceFiles/data/data_reply_preview.cpp b/Telegram/SourceFiles/data/data_reply_preview.cpp
-index e31f30f3..ed947f04 100644
+index 4850bd972..c1197810b 100644
 --- a/Telegram/SourceFiles/data/data_reply_preview.cpp
 +++ b/Telegram/SourceFiles/data/data_reply_preview.cpp
 @@ -6,6 +6,7 @@ For license and copyright information please follow this link:
@@ -1175,9 +1176,9 @@ index e31f30f3..ed947f04 100644
  #include "data/data_reply_preview.h"
 +#include "custom/custom_trust.h" // telegram-custom
  
- #include "data/data_file_origin.h"
  #include "data/data_document.h"
-@@ -75,6 +76,8 @@ Image *ReplyPreview::image(
+ #include "data/data_document_media.h"
+@@ -76,6 +77,8 @@ Image *ReplyPreview::image(
  		if (!image || (!_good && _document->hasThumbnail())) {
  			if (!_documentMedia) {
  				_documentMedia = _document->createMediaView();
@@ -1186,7 +1187,7 @@ index e31f30f3..ed947f04 100644
  				_documentMedia->thumbnailWanted(origin);
  			}
  			const auto thumbnail = _documentMedia->thumbnail();
-@@ -107,7 +110,8 @@ Image *ReplyPreview::image(
+@@ -108,7 +111,8 @@ Image *ReplyPreview::image(
  				_photoMedia = _photo->createMediaView();
  			}
  			using Size = PhotoSize;
@@ -1197,7 +1198,7 @@ index e31f30f3..ed947f04 100644
  					&& _photoMedia->autoLoadThumbnailAllowed(context));
  			if (loadThumbnail) {
 diff --git a/Telegram/SourceFiles/data/data_stories.cpp b/Telegram/SourceFiles/data/data_stories.cpp
-index 728027e3..96888d29 100644
+index 772821bde..bdaf59653 100644
 --- a/Telegram/SourceFiles/data/data_stories.cpp
 +++ b/Telegram/SourceFiles/data/data_stories.cpp
 @@ -6,6 +6,7 @@ For license and copyright information please follow this link:
@@ -1207,8 +1208,8 @@ index 728027e3..96888d29 100644
 +#include "custom/custom_trust.h" // telegram-custom
  #include "custom/custom_settings.h" // telegram-custom
  
- #include "base/unixtime.h"
-@@ -2622,6 +2623,11 @@ void Stories::startPreloading(not_null<Story*> story) {
+ #include "apiwrap.h"
+@@ -2640,6 +2641,11 @@ void Stories::startPreloading(not_null<Story*> story) {
  	Expects(!_preloaded.contains(story->fullId()));
  
  	const auto id = story->fullId();
@@ -1220,8 +1221,56 @@ index 728027e3..96888d29 100644
  	auto preloading = std::make_unique<StoryPreload>(story, [=] {
  		_preloading = nullptr;
  		preloadFinished(id, true);
+diff --git a/Telegram/SourceFiles/dialogs/ui/dialogs_news_row.cpp b/Telegram/SourceFiles/dialogs/ui/dialogs_news_row.cpp
+index 3b3b44993..d6df3b20d 100644
+--- a/Telegram/SourceFiles/dialogs/ui/dialogs_news_row.cpp
++++ b/Telegram/SourceFiles/dialogs/ui/dialogs_news_row.cpp
+@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
+ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ */
+ #include "dialogs/ui/dialogs_news_row.h"
++#include "custom/custom_trust.h" // telegram-custom
+ 
+ #include "api/api_news_settings.h"
+ #include "base/unixtime.h"
+@@ -709,6 +710,16 @@ void PaintDuration(
+ 		: Thumbnail();
+ }
+ 
++// telegram-custom: news previews come from chats you may not trust.
++[[nodiscard]] bool PreviewAllowed(
++		const NewsPreviewMedia &preview,
++		not_null<Data::Session*> owner) {
++	if (const auto item = owner->message(preview.origin)) {
++		return Custom::Allows(item);
++	}
++	return Custom::AllowsPeer(owner->peer(preview.origin.peer));
++}
++
+ void ValidatePreviewMedia(
+ 		const NewsPreviewMedia &preview,
+ 		std::shared_ptr<Data::PhotoMedia> &photoMedia,
+@@ -716,14 +727,16 @@ void ValidatePreviewMedia(
+ 	if (const auto photo = preview.photo) {
+ 		if (!photoMedia) {
+ 			photoMedia = photo->createMediaView();
+-			if (const auto size = PhotoRequestSize(photo)) {
++			if (const auto size = PhotoRequestSize(photo)
++				; size && PreviewAllowed(preview, &photo->owner())) {
+ 				photoMedia->wanted(*size, preview.origin);
+ 			}
+ 		}
+ 	} else if (const auto document = preview.document) {
+ 		if (!documentMedia) {
+ 			documentMedia = document->createMediaView();
+-			if (document->hasThumbnail()) {
++			if (document->hasThumbnail()
++				&& PreviewAllowed(preview, &document->owner())) {
+ 				documentMedia->thumbnailWanted(preview.origin);
+ 			}
+ 		}
 diff --git a/Telegram/SourceFiles/history/history.cpp b/Telegram/SourceFiles/history/history.cpp
-index e6225f53..ca786b7b 100644
+index 71cc0636f..b1dcd0d86 100644
 --- a/Telegram/SourceFiles/history/history.cpp
 +++ b/Telegram/SourceFiles/history/history.cpp
 @@ -6,6 +6,7 @@ For license and copyright information please follow this link:
@@ -1230,9 +1279,9 @@ index e6225f53..ca786b7b 100644
  #include "history/history.h"
 +#include "custom/custom_trust.h" // telegram-custom
  
- #include "history/view/history_view_element.h"
- #include "history/view/history_view_item_preview.h"
-@@ -592,6 +593,7 @@ not_null<HistoryItem*> History::createItem(
+ #include "api/api_ai_compose_styles.h"
+ #include "api/api_chat_participants.h"
+@@ -636,6 +637,7 @@ not_null<HistoryItem*> History::createItem(
  	const auto result = message.match([&](const auto &data) {
  		return makeMessage(id, data, localFlags);
  	});
@@ -1241,7 +1290,7 @@ index e6225f53..ca786b7b 100644
  		session().topPeers().increment(peer, result->date());
  		if (result->starsPaid()) {
 diff --git a/Telegram/SourceFiles/history/view/media/history_view_document.cpp b/Telegram/SourceFiles/history/view/media/history_view_document.cpp
-index 8ef882c5..b59c7131 100644
+index 8a64b8afe..c236909e9 100644
 --- a/Telegram/SourceFiles/history/view/media/history_view_document.cpp
 +++ b/Telegram/SourceFiles/history/view/media/history_view_document.cpp
 @@ -6,6 +6,7 @@ For license and copyright information please follow this link:
@@ -1250,9 +1299,9 @@ index 8ef882c5..b59c7131 100644
  #include "history/view/media/history_view_document.h"
 +#include "custom/custom_trust.h" // telegram-custom
  
- #include "base/random.h"
- #include "lang/lang_keys.h"
-@@ -452,7 +453,9 @@ void Document::createComponents() {
+ #include "api/api_transcribes.h"
+ #include "apiwrap.h"
+@@ -447,7 +448,9 @@ void Document::createComponents() {
  	} else {
  		mask |= HistoryDocumentNamed::Bit();
  		if (_data->hasThumbnail() && !_data->isSong()) {
@@ -1263,7 +1312,7 @@ index 8ef882c5..b59c7131 100644
  			mask |= HistoryDocumentThumbed::Bit();
  		} else if (_data->isSvgImage()) {
  			mask |= HistoryDocumentThumbed::Bit();
-@@ -1194,7 +1197,9 @@ void Document::ensureDataMediaCreated() const {
+@@ -1240,7 +1243,9 @@ void Document::ensureDataMediaCreated() const {
  	if (Get<HistoryDocumentThumbed>()
  		|| _data->isSongWithCover()
  		|| _transcribedRound) {
@@ -1275,7 +1324,7 @@ index 8ef882c5..b59c7131 100644
  	if (_data->isSvgImage()) {
  		_dataMedia->goodThumbnailWanted();
 diff --git a/Telegram/SourceFiles/history/view/media/history_view_gif.cpp b/Telegram/SourceFiles/history/view/media/history_view_gif.cpp
-index 63578275..53e5ba04 100644
+index cf215be6b..f041d800c 100644
 --- a/Telegram/SourceFiles/history/view/media/history_view_gif.cpp
 +++ b/Telegram/SourceFiles/history/view/media/history_view_gif.cpp
 @@ -6,6 +6,7 @@ For license and copyright information please follow this link:
@@ -1284,9 +1333,9 @@ index 63578275..53e5ba04 100644
  #include "history/view/media/history_view_gif.h"
 +#include "custom/custom_trust.h" // telegram-custom
  
- #include "apiwrap.h"
  #include "api/api_transcribes.h"
-@@ -255,10 +256,11 @@ Gif::Gif(
+ #include "apiwrap.h"
+@@ -242,10 +243,11 @@ Gif::Gif(
  	} else if (_videoCover) {
  		if (_videoCover->inlineThumbnailBytes().isEmpty()
  			&& (_videoCover->hasExact(Data::PhotoSize::Small)
@@ -1300,15 +1349,15 @@ index 63578275..53e5ba04 100644
  		_data->loadThumbnail(realParent->fullId());
  		if (!autoplayEnabled()) {
  			_data->loadVideoThumbnail(realParent->fullId());
-@@ -574,6 +576,7 @@ bool Gif::autoplayEnabled() const {
- 	if (_realParent->isSponsored()) {
+@@ -565,6 +567,7 @@ bool Gif::autoplayEnabled() const {
+ 	} else if (_realParent->isSponsored()) {
  		return true;
  	}
 +	Custom::TrustItemScope trust(_realParent); // telegram-custom
  	return Data::AutoDownload::ShouldAutoPlay(
  		_data->session().settings().autoDownload(),
  		_realParent->history()->peer,
-@@ -1207,7 +1210,7 @@ void Gif::validateThumbCache(
+@@ -1234,7 +1237,7 @@ void Gif::validateThumbCache(
  		: _videoCoverMedia
  		? nullptr
  		: _dataMedia->thumbnail();
@@ -1317,7 +1366,7 @@ index 63578275..53e5ba04 100644
  		if (_videoCoverMedia) {
  			_videoCover->load(Data::PhotoSize::Small, _realParent->fullId());
  		} else {
-@@ -2039,7 +2042,9 @@ void Gif::ensureDataMediaCreated() const {
+@@ -2084,7 +2087,9 @@ void Gif::ensureDataMediaCreated() const {
  void Gif::dataMediaCreated() const {
  	Expects(_dataMedia != nullptr);
  
@@ -1329,7 +1378,7 @@ index 63578275..53e5ba04 100644
  			Data::PhotoSize::Large,
  			_realParent->fullId());
 diff --git a/Telegram/SourceFiles/history/view/media/history_view_sticker.cpp b/Telegram/SourceFiles/history/view/media/history_view_sticker.cpp
-index 4ef4cc7b..a694bb6f 100644
+index 568dc6c35..056ca40b2 100644
 --- a/Telegram/SourceFiles/history/view/media/history_view_sticker.cpp
 +++ b/Telegram/SourceFiles/history/view/media/history_view_sticker.cpp
 @@ -6,6 +6,7 @@ For license and copyright information please follow this link:
@@ -1340,7 +1389,7 @@ index 4ef4cc7b..a694bb6f 100644
  
  #include "base/options.h"
  #include "boxes/sticker_set_box.h"
-@@ -101,7 +102,8 @@ Sticker::Sticker(
+@@ -103,7 +104,8 @@ Sticker::Sticker(
  		dataMediaCreated();
  	} else {
  		_data->loadThumbnail(parent->data()->fullId());
@@ -1350,7 +1399,7 @@ index 4ef4cc7b..a694bb6f 100644
  			_data->loadVideoThumbnail(parent->data()->fullId());
  		}
  	}
-@@ -187,6 +189,12 @@ bool Sticker::readyToDrawAnimationFrame() {
+@@ -189,6 +191,12 @@ bool Sticker::readyToDrawAnimationFrame() {
  	}
  
  	ensureDataMediaCreated();
@@ -1360,10 +1409,10 @@ index 4ef4cc7b..a694bb6f 100644
 +		&& !Custom::Allows(_parent->data())) {
 +		return false; // telegram-custom: untrusted chat, keep the thumbnail
 +	}
- 	_dataMedia->checkStickerLarge();
- 	const auto loaded = _dataMedia->loaded();
- 	const auto waitingForPremium = hasPremiumEffect()
-@@ -578,7 +586,8 @@ void Sticker::dataMediaCreated() const {
+ 	if (_parent->context() == Context::MediaEditor) {
+ 		_dataMedia->automaticLoad(_data->stickerSetOrigin(), nullptr);
+ 	} else {
+@@ -588,7 +596,8 @@ void Sticker::dataMediaCreated() const {
  	if (_dataMedia->thumbnailPath().isEmpty()) {
  		_dataMedia->thumbnailWanted(_parent->data()->fullId());
  	}
@@ -1374,7 +1423,7 @@ index 4ef4cc7b..a694bb6f 100644
  	}
  	_parent->history()->owner().registerHeavyViewPart(_parent);
 diff --git a/Telegram/SourceFiles/history/view/media/history_view_web_page.cpp b/Telegram/SourceFiles/history/view/media/history_view_web_page.cpp
-index 882164a3..55335bdb 100644
+index 1156bb13c..8fcb20c8f 100644
 --- a/Telegram/SourceFiles/history/view/media/history_view_web_page.cpp
 +++ b/Telegram/SourceFiles/history/view/media/history_view_web_page.cpp
 @@ -6,6 +6,7 @@ For license and copyright information please follow this link:
@@ -1383,9 +1432,9 @@ index 882164a3..55335bdb 100644
  #include "history/view/media/history_view_web_page.h"
 +#include "custom/custom_trust.h" // telegram-custom
  
+ #include "base/qt/qt_key_modifiers.h"
  #include "base/unixtime.h"
- #include "core/application.h"
-@@ -941,7 +942,9 @@ void WebPage::ensurePhotoMediaCreated() const {
+@@ -952,7 +953,9 @@ void WebPage::ensurePhotoMediaCreated() const {
  	}
  	_photoMedia = _data->photo->createMediaView();
  	const auto contextId = _parent->data()->fullId();
@@ -1397,7 +1446,7 @@ index 882164a3..55335bdb 100644
  }
  
 diff --git a/Telegram/SourceFiles/iv/markdown/iv_markdown_history_view_media.cpp b/Telegram/SourceFiles/iv/markdown/iv_markdown_history_view_media.cpp
-index 98a765ab..af3da21a 100644
+index 05a7dca98..51c01bddd 100644
 --- a/Telegram/SourceFiles/iv/markdown/iv_markdown_history_view_media.cpp
 +++ b/Telegram/SourceFiles/iv/markdown/iv_markdown_history_view_media.cpp
 @@ -6,6 +6,7 @@ For license and copyright information please follow this link:
@@ -1406,9 +1455,9 @@ index 98a765ab..af3da21a 100644
  #include "iv/markdown/iv_markdown_history_view_media.h"
 +#include "custom/custom_trust.h" // telegram-custom
  
- #include "iv/markdown/iv_markdown_article.h"
+ #include "base/flat_set.h"
  #include "base/unixtime.h"
-@@ -1479,6 +1480,10 @@ bool IvHistoryViewSlideshowBlock::preloadReady(int index) {
+@@ -1501,6 +1502,10 @@ bool IvHistoryViewSlideshowBlock::preloadReady(int index) {
  }
  
  void IvHistoryViewSlideshowBlock::startPreload(int index) {
@@ -1420,7 +1469,7 @@ index 98a765ab..af3da21a 100644
  	auto &entry = _preloads[index];
  	if (const auto photo = media->getPhoto()) {
 diff --git a/Telegram/SourceFiles/settings/sections/settings_advanced.cpp b/Telegram/SourceFiles/settings/sections/settings_advanced.cpp
-index 7fc18f9a..440b7465 100644
+index 427339ea0..b78dd1cee 100644
 --- a/Telegram/SourceFiles/settings/sections/settings_advanced.cpp
 +++ b/Telegram/SourceFiles/settings/sections/settings_advanced.cpp
 @@ -6,6 +6,7 @@ For license and copyright information please follow this link:
@@ -1429,8 +1478,8 @@ index 7fc18f9a..440b7465 100644
  #include "settings/sections/settings_advanced.h"
 +#include "custom/custom_trust.h" // telegram-custom
  
- #include "settings/settings_common_session.h"
- 
+ #include "api/api_global_privacy.h"
+ #include "apiwrap.h"
 @@ -300,6 +301,16 @@ void BuildAutoDownloadSection(SectionBuilder &builder) {
  		&st::menuIconChannel,
  		Source::Channel,
@@ -1449,7 +1498,7 @@ index 7fc18f9a..440b7465 100644
  	builder.addSkip(st::settingsCheckboxesSkip);
  }
 diff --git a/Telegram/SourceFiles/ui/image/image_location_factory.cpp b/Telegram/SourceFiles/ui/image/image_location_factory.cpp
-index cda2cad0..a1b307ac 100644
+index 411cfb8c2..7904ac46a 100644
 --- a/Telegram/SourceFiles/ui/image/image_location_factory.cpp
 +++ b/Telegram/SourceFiles/ui/image/image_location_factory.cpp
 @@ -6,6 +6,7 @@ For license and copyright information please follow this link:
@@ -1458,8 +1507,8 @@ index cda2cad0..a1b307ac 100644
  #include "ui/image/image_location_factory.h"
 +#include "custom/custom_trust.h" // telegram-custom
  
- #include "ui/image/image.h"
  #include "main/main_session.h"
+ #include "ui/image/image.h"
 @@ -318,6 +319,9 @@ ImageLocation FromWebDocument(const MTPWebDocument &document) {
  			size.width(),
  			size.height());
@@ -1471,7 +1520,7 @@ index cda2cad0..a1b307ac 100644
  
  		// We don't use size from WebDocument, because it is not reliable.
 diff --git a/Telegram/SourceFiles/window/section_widget.cpp b/Telegram/SourceFiles/window/section_widget.cpp
-index ed226f42..85846d2f 100644
+index b5c544e2c..b97f0fca5 100644
 --- a/Telegram/SourceFiles/window/section_widget.cpp
 +++ b/Telegram/SourceFiles/window/section_widget.cpp
 @@ -6,6 +6,7 @@ For license and copyright information please follow this link:
@@ -1480,9 +1529,9 @@ index ed226f42..85846d2f 100644
  #include "window/section_widget.h"
 +#include "custom/custom_trust.h" // telegram-custom
  
- #include "mainwidget.h"
- #include "mainwindow.h"
-@@ -65,7 +66,11 @@ struct ResolvedPaper {
+ #include "boxes/premium_preview_box.h"
+ #include "core/application.h"
+@@ -67,7 +68,11 @@ struct ResolvedPaper {
  		peer,
  		Data::PeerUpdate::Flag::ChatWallPaper
  	) | rpl::map([=]() -> rpl::producer<const Data::WallPaper*> {
@@ -1496,7 +1545,7 @@ index ed226f42..85846d2f 100644
  }
  
 diff --git a/Telegram/SourceFiles/window/window_peer_menu.cpp b/Telegram/SourceFiles/window/window_peer_menu.cpp
-index 4a03ba9a..ddfeb45a 100644
+index a5511e0fc..57b658cbe 100644
 --- a/Telegram/SourceFiles/window/window_peer_menu.cpp
 +++ b/Telegram/SourceFiles/window/window_peer_menu.cpp
 @@ -6,6 +6,7 @@ For license and copyright information please follow this link:
@@ -1505,9 +1554,9 @@ index 4a03ba9a..ddfeb45a 100644
  #include "window/window_peer_menu.h"
 +#include "custom/custom_trust.h" // telegram-custom
  
- #include "base/call_delayed.h"
- #include "menu/menu_check_item.h"
-@@ -348,6 +349,7 @@ private:
+ #include "api/api_blocked_peers.h"
+ #include "api/api_chat_filters.h"
+@@ -361,6 +362,7 @@ private:
  	void addBoostChat();
  	void addToggleFee();
  	void addSetPersonalChannel();
@@ -1515,7 +1564,7 @@ index 4a03ba9a..ddfeb45a 100644
  
  	[[nodiscard]] bool skipCreateActions() const;
  	[[nodiscard]] SendMenu::Details createSendMenuDetails() const;
-@@ -1894,6 +1896,17 @@ void Filler::addVideoChat() {
+@@ -1949,6 +1951,17 @@ void Filler::addVideoChat() {
  	});
  }
  
@@ -1531,9 +1580,9 @@ index 4a03ba9a..ddfeb45a 100644
 +}
 +
  void Filler::fillContextMenuActions() {
- 	addNewWindow();
- 	addUngroup();
-@@ -1932,6 +1945,7 @@ void Filler::fillHistoryActions() {
+ 	const auto history = _request.key.history();
+ 	const auto channel = history ? history->peer->asChannel() : nullptr;
+@@ -2010,6 +2023,7 @@ void Filler::fillHistoryActions() {
  	addCreateTodoList();
  	addThemeEdit();
  	addToggleNoForwards();
@@ -1542,5 +1591,5 @@ index 4a03ba9a..ddfeb45a 100644
  	addDirectMessages();
  	addExportChat();
 -- 
-2.55.0
+2.56.1
 

@@ -14,10 +14,10 @@ from GITHUB_RUN_NUMBER.
  1 file changed, 6 insertions(+)
 
 diff --git a/Telegram/SourceFiles/boxes/about_box.cpp b/Telegram/SourceFiles/boxes/about_box.cpp
-index 31c60aa8..a42232c2 100644
+index 924ede08d..8bb6bb5e1 100644
 --- a/Telegram/SourceFiles/boxes/about_box.cpp
 +++ b/Telegram/SourceFiles/boxes/about_box.cpp
-@@ -152,6 +152,11 @@ QString telegramFaqLink() {
+@@ -153,6 +153,11 @@ QString telegramFaqLink() {
  
  namespace {
  
@@ -26,10 +26,10 @@ index 31c60aa8..a42232c2 100644
 +// that. "dev" is a placeholder desktop/build.sh rewrites to b<run>.
 +constexpr auto kCustomBuild = "dev";
 +
- [[nodiscard]] QString CurrentVersionText(bool withCommit) {
- 	auto result = QString::fromLatin1(AppVersionStr);
- 	if (Core::BuildIsCanary) {
-@@ -174,6 +179,7 @@ namespace {
+ [[nodiscard]] QString CurrentVersionText(
+ 		bool withCommit,
+ 		bool withArchitecture) {
+@@ -177,6 +182,7 @@ namespace {
  		&& Core::CanaryCommitHash[0] != '\0') {
  		result += u" \u00B7 "_q + QLatin1String(Core::CanaryCommitHash);
  	}
@@ -38,5 +38,5 @@ index 31c60aa8..a42232c2 100644
  }
  
 -- 
-2.55.0
+2.56.1
 

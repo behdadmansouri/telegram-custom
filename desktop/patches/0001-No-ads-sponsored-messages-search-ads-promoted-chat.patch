@@ -4,29 +4,30 @@ Date: Wed, 23 Sep 2026 15:02:45 -0400
 Subject: [PATCH] No ads: sponsored messages, search ads, promoted chat
 
 ---
- Telegram/SourceFiles/api/api_peer_search.cpp                | 2 +-
+ Telegram/SourceFiles/api/api_peer_search.cpp                | 3 ++-
  Telegram/SourceFiles/data/components/promo_suggestions.cpp  | 2 +-
  Telegram/SourceFiles/data/components/sponsored_messages.cpp | 2 ++
- 3 files changed, 4 insertions(+), 2 deletions(-)
+ 3 files changed, 5 insertions(+), 2 deletions(-)
 
 diff --git a/Telegram/SourceFiles/api/api_peer_search.cpp b/Telegram/SourceFiles/api/api_peer_search.cpp
-index 73a252ab..009994bd 100644
+index 636d4bc8f..fc969933f 100644
 --- a/Telegram/SourceFiles/api/api_peer_search.cpp
 +++ b/Telegram/SourceFiles/api/api_peer_search.cpp
-@@ -53,7 +53,7 @@ void PeerSearch::request(
+@@ -54,7 +54,8 @@ void PeerSearch::request(
  	}
  	cache.requested = true;
  	cache.result.query = _query;
--	if (_query.size() < kMinSponsoredQueryLength) {
-+	if (true || _query.size() < kMinSponsoredQueryLength) { // telegram-custom: no search ads
+-	if (_type != Type::WithSponsored
++	if (true // telegram-custom: no search ads
++		|| _type != Type::WithSponsored
+ 		|| _query.size() < kMinSponsoredQueryLength) {
  		cache.sponsoredReady = true;
- 	} else if (_type == Type::WithSponsored) {
- 		requestSponsored();
+ 	} else {
 diff --git a/Telegram/SourceFiles/data/components/promo_suggestions.cpp b/Telegram/SourceFiles/data/components/promo_suggestions.cpp
-index 468afa77..034e5911 100644
+index 8f49e035a..2a6baf744 100644
 --- a/Telegram/SourceFiles/data/components/promo_suggestions.cpp
 +++ b/Telegram/SourceFiles/data/components/promo_suggestions.cpp
-@@ -131,7 +131,7 @@ void PromoSuggestions::refreshTopPromotion() {
+@@ -136,7 +136,7 @@ void PromoSuggestions::refreshTopPromotion() {
  					|= _dismissedSuggestions.emplace(qs(suggestion)).second;
  			}
  
@@ -36,7 +37,7 @@ index 468afa77..034e5911 100644
  				const auto history = _session->data().history(peerId);
  				setTopPromoted(
 diff --git a/Telegram/SourceFiles/data/components/sponsored_messages.cpp b/Telegram/SourceFiles/data/components/sponsored_messages.cpp
-index 04b421ef..090adcd9 100644
+index 049c70db0..34c4c3dc1 100644
 --- a/Telegram/SourceFiles/data/components/sponsored_messages.cpp
 +++ b/Telegram/SourceFiles/data/components/sponsored_messages.cpp
 @@ -302,6 +302,7 @@ HistoryItem *SponsoredMessages::injectItem(
@@ -56,5 +57,5 @@ index 04b421ef..090adcd9 100644
  		&& item->isRegular();
  }
 -- 
-2.55.0
+2.56.1
 
