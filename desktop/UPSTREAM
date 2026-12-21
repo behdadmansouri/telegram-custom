@@ -1,7 +1,15 @@
 # Pinned to the version Manjaro stable packages, so it builds against the system libs as-is.
 # Hashes from the Arch PKGBUILD at that tag (gitlab.archlinux.org/archlinux/packaging/packages/telegram-desktop).
-TDESKTOP_VERSION=7.2.5
-TDESKTOP_SHA512=75e876a550eb0815db7448ef19e955b1161391710a46ed17fa71d1258eee6c1a1db520ceb48c623f44f9b76ed579cfb8f7ff9701cd0d700168cfd329267e4e7e
-TD_COMMIT=bc9c263e2bfee06aaab41e82db51a103376030bc
+TDESKTOP_VERSION=7.5.2
+TDESKTOP_SHA512=495569bb44931f69f6f84621dead3e5a3462b595b1e57b536a7ae7535d18af4b8251445ca5b5c7fbed7fd9b2627565d82466eb5a27510a96e9f919b9945eb01a
+TD_COMMIT=d18edaa2992e9caf2968d44b5fb8bec52ebd1e66
 # Fingerprint of the Arch recipe build.sh mirrors (.github/pkgbuild-recipe.sh); a different one = port by hand.
-PKGBUILD_RECIPE=c787a64de0b11231
+PKGBUILD_RECIPE=4e6fc5c9c24efbc3
+# Bundled deps built from source since 7.3 (the PKGBUILD's other _*_commit pins; .github/pkgbuild-recipe.sh --commits)
+TG_OWT_COMMIT=3c0cd50d09e268004a9b83702692760da415e3e4
+TINYASR_COMMIT=e034289132667fa8e87dd8d474a4dc59d447b2dc
+TINYLID_COMMIT=dc720ee2289ff0cbf5959a888294be1b928ac072
+TLOTTIE_COMMIT=92df98dc209bc39b1e567ec74a8c86a0af5239de
+TMARKDOWN_COMMIT=dd7cf4866be733acc1e22becc257143f4720c198
+TMATH_COMMIT=07d318749f99f6fb876d94191fb816595eb32eb3
+WALLET_ENGINE_COMMIT=e59e0d89d7ee90c388bf36e3334c5b276f396697
