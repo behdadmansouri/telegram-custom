@@ -5,7 +5,7 @@
 - [ ] 🧍 **Delete the stale `TG_BOT_TOKEN` and `TG_CHANNEL` repo secrets** `S`: replaced by `TELEGRAM_*`; `TG_CHANNEL` held a placeholder
 - [ ] 🤖 **Merge `android-gallery-trash` to `main` once tried on the phone** `S`: CI build of the branch, then the first Release
 - [ ] 🧍 **Turn on the laptop's daily update** `S`: run `desktop/auto-update.sh --enable` once (my attempt was blocked as unapproved persistence)
-- [ ] 🤖 **Port desktop to the 7.3 Arch recipe** `M`: Manjaro stable is still on 7.2.5; 7.3 adds a Rust wallet-engine + new deps, so its bump will open an issue instead
+- [ ] 🤖 **Port desktop to the current Arch recipe, then release** `M` `think`: Manjaro stable is on 7.5.2 and today's libjxl 0.13 update broke the 7.2.5 build (needs `libjxl.so.0.12`); it runs only through a stopgap, the old libjxl from pacman's cache in `~/.local/opt/telegram-custom-compat/lib` plus `LD_LIBRARY_PATH` in the launcher. After a new release installs, delete that folder. Issues #4, #7
 - [ ] 🧍 **Install Obtainium on the phone and add this repo** `S`: steps in [USAGE.md](USAGE.md) → android
 - [ ] 🤖 **Batch-2 patches** `M`: build number in the menus, captioned photos auto-ungroup, 8 accounts: batch 2 step 4
 - [ ] 🤖 **Trust model** `L` `think`: trusted chats load media, untrusted load nothing: [docs/trust.md](docs/trust.md)
