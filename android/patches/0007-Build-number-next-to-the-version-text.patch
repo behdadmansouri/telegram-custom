@@ -15,10 +15,10 @@ GITHUB_RUN_NUMBER.
  3 files changed, 11 insertions(+), 2 deletions(-)
 
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/AndroidUtilities.java b/TMessagesProj/src/main/java/org/telegram/messenger/AndroidUtilities.java
-index efa8e295..f45e1e9c 100644
+index 918eeb7..d12d9c8 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/AndroidUtilities.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/AndroidUtilities.java
-@@ -6667,7 +6667,7 @@ public class AndroidUtilities {
+@@ -6749,7 +6749,7 @@ public class AndroidUtilities {
                      }
                      break;
              }
@@ -28,7 +28,7 @@ index efa8e295..f45e1e9c 100644
              FileLog.e(e);
          }
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java b/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java
-index 356a2924..4301002d 100644
+index 356a292..4301002 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java
 @@ -20,6 +20,15 @@ import java.util.Set;
@@ -48,10 +48,10 @@ index 356a2924..4301002d 100644
          return ApplicationLoader.applicationContext.getSharedPreferences("telegram_custom", Context.MODE_PRIVATE);
      }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
-index c0f95107..e48312c6 100644
+index 8fcb93b..bb1e3fd 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
-@@ -958,7 +958,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -1039,7 +1039,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                      }
                      break;
              }
@@ -61,5 +61,5 @@ index c0f95107..e48312c6 100644
              FileLog.e(e);
          }
 -- 
-2.55.0
+2.56.1
 

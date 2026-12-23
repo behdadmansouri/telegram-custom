@@ -18,7 +18,7 @@ message still shows you online for a moment (server-side).
  3 files changed, 104 insertions(+)
 
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java b/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java
-index a5be5540..5014cc59 100644
+index a5be554..5014cc5 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java
 @@ -2,6 +2,15 @@ package org.telegram.messenger;
@@ -130,10 +130,10 @@ index a5be5540..5014cc59 100644
 +    }
  }
 diff --git a/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java b/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java
-index 778af485..cbf36a8a 100644
+index 56b762c..e4db999 100644
 --- a/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java
 +++ b/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java
-@@ -396,6 +396,9 @@ public class ConnectionsManager extends BaseController {
+@@ -421,6 +421,9 @@ public class ConnectionsManager extends BaseController {
      }
  
      private void sendRequestInternal(TLObject object, RequestDelegate onComplete, RequestDelegateTimestamp onCompleteTimestamp, QuickAckDelegate onQuickAck, WriteToSocketDelegate onWriteToSocket, int flags, int datacenterId, int connectionType, boolean immediate, int requestToken) {
@@ -144,10 +144,10 @@ index 778af485..cbf36a8a 100644
              FileLog.d("send request " + object + " with token = " + requestToken);
          }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
-index 21e137ba..c0f95107 100644
+index 6c90195..8fcb93b 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
-@@ -706,6 +706,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -803,6 +803,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
          items.add(SettingCell.Factory.of(8, IconBackgroundColors.CYAN.top, IconBackgroundColors.CYAN.bottom, R.drawable.settings_devices, getString(R.string.SettingsDevices), getString(R.string.SettingsDevicesInfo)));
          items.add(SettingCell.Factory.of(9, IconBackgroundColors.ORANGE_DEEP.top, IconBackgroundColors.ORANGE_DEEP.bottom, R.drawable.settings_power, getString(R.string.SettingsPowerSaving), getString(R.string.SettingsPowerSavingInfo)));
          items.add(SettingCell.Factory.of(10, IconBackgroundColors.PURPLE.top, IconBackgroundColors.PURPLE.bottom, R.drawable.settings_language, getString(R.string.SettingsLanguage), LocaleController.getCurrentLanguageName()));
@@ -155,7 +155,7 @@ index 21e137ba..c0f95107 100644
  
          items.add(UItem.asShadow(null));
          if (!walletAbove && getMessagesController().config.walletAvailable.get()) {
-@@ -845,6 +846,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+@@ -934,6 +935,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
              case 10:
                  presentSettingFragment(new LanguageSelectActivity());
                  break;
@@ -167,5 +167,5 @@ index 21e137ba..c0f95107 100644
              case 11:
                  presentSettingFragment(new PremiumPreviewFragment("settings"));
 -- 
-2.55.0
+2.56.1
 

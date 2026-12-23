@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Bmans <24507877+behdadmansouri@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 06:55:21 -0500
+Subject: [PATCH] Hide the Wallet row and the AI rewrite button
+
+---
+ .../src/main/java/org/telegram/ui/Components/AiAlways.java   | 1 +
+ .../org/telegram/ui/Components/ChatActivityEnterView.java    | 3 ++-
+ .../src/main/java/org/telegram/ui/SettingsActivity.java      | 5 +++--
+ 3 files changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/AiAlways.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/AiAlways.java
+index 4b07e4e..4893adb 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/AiAlways.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/AiAlways.java
+@@ -73,6 +73,7 @@ public class AiAlways {
+     }
+ 
+     public static Setting get(int account, long dialogId) {
++        if (true) return null; // telegram-custom: its off switch is hidden, so a chat set to auto-rewrite sends as typed
+         if (dialogId == 0) return null;
+         if (!localOnly(dialogId)) {
+             final TL_aicompose.inputAiComposeStyle style = MediaDataController.getInstance(account).getAiChatStyle(dialogId);
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java
+index b0057d6..f8729bd 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java
+@@ -8702,6 +8702,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+ 
+     // [AI-SEND-MENU] shared by the AI button (3+ lines) and the send long-press menu (any length)
+     private boolean canOpenAiEditor() {
++        if (true) return false; // telegram-custom: no AI rewrite in the send menu
+         if (parentFragment == null || parentFragment.isSecretChat() || isStories) return false;
+         if (dictation != null && dictation.isActive()) return false;
+         if (richDraftActive) return richDraftMessage != null;
+@@ -8791,7 +8792,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+ 
+     private boolean shownAiButton;
+     private void showAiButton(boolean show_) {
+-        final boolean show = (show_ || richDraftActive) && parentFragment != null && !parentFragment.isSecretChat() && (dictation == null || !dictation.isActive()); // [DICTATION] the styles island replaces it
++        final boolean show = false && (show_ || richDraftActive) && parentFragment != null && !parentFragment.isSecretChat() && (dictation == null || !dictation.isActive()); // [DICTATION] the styles island replaces it
+ 
+         if (shownAiButton == show) return;
+         if (show) {
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
+index bb1e3fd..2010ae0 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
+@@ -788,7 +788,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+         }
+ 
+         final boolean walletAbove = getConnectionsManager().getCurrentTime() - 1791538462 < 4 * 7 * 24 * 60 * 60;
+-        if (walletAbove && getMessagesController().config.walletAvailable.get()) {
++        final boolean showWallet = false; // telegram-custom: no Wallet row
++        if (showWallet && walletAbove && getMessagesController().config.walletAvailable.get()) {
+             final GramWallet wallet = GramWallet.getInstance(currentAccount);
+             items.add(SettingCell.Factory.of(25, 0, 0, Theme.isCurrentThemeDark() ? R.drawable.settings_wallet_dark : R.drawable.settings_wallet, TextCell.applyNewSpanTimed(getString(R.string.WalletAttachMoney), 1790679020), null, wallet.getBalance() > 0 ? GramWallet.formatGrams(wallet.getBalance()) : null));
+             items.add(UItem.asShadow(null));
+@@ -806,7 +807,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+         items.add(SettingCell.Factory.of(100, IconBackgroundColors.PURPLE.top, IconBackgroundColors.PURPLE.bottom, R.drawable.msg_stories_stealth, "Ghost mode", "No read receipts, typing or online status", org.telegram.messenger.CustomSettings.isGhostMode() ? "On" : "Off")); // telegram-custom
+ 
+         items.add(UItem.asShadow(null));
+-        if (!walletAbove && getMessagesController().config.walletAvailable.get()) {
++        if (showWallet && !walletAbove && getMessagesController().config.walletAvailable.get()) {
+             final GramWallet wallet = GramWallet.getInstance(currentAccount);
+             items.add(SettingCell.Factory.of(25, 0, 0, Theme.isCurrentThemeDark() ? R.drawable.settings_wallet_dark : R.drawable.settings_wallet, TextCell.applyNewSpanTimed(getString(R.string.WalletAttachMoney), 1790679020), null, wallet.getBalance() > 0 ? GramWallet.formatGrams(wallet.getBalance()) : null));
+             items.add(UItem.asShadow(null));
+-- 
+2.56.1
+
