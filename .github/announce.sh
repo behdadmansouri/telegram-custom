@@ -6,7 +6,7 @@
 #
 # Usage (in a workflow, after .github/release.sh, or from announce.yml to
 # re-post; GH_TOKEN, GH_REPO set; the tree checked out at the release commit):
-#   .github/announce.sh android|desktop <tag> <file>
+#   .github/announce.sh android|desktop|linux|windows <tag> <file>
 # Env: TELEGRAM_BOT_TOKEN, TELEGRAM_CHANNEL_ID (repo secrets)
 set -euo pipefail
 
@@ -22,7 +22,10 @@ esc() { sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
 
 # Changelog: commit subjects touching this platform since its previous release
 # (needs the full history: checkout with fetch-depth 0).
-paths=("$platform")
+# Linux and Windows are other builds of the desktop app.
+source=desktop
+[[ $platform == android ]] && source=android
+paths=("$source")
 [[ $platform == android ]] && paths+=(desktop/purple.py)
 prev=$(gh release list -L 100 --json tagName -q '.[].tagName' | grep "^$platform-v" | grep -vx "$tag" | head -1 || true)
 if [[ -n $prev ]]; then
@@ -40,7 +43,7 @@ caption=$(
     (( n > 5 )) && echo "  (+$((n - 5)) more)"
     echo
     echo "Patches on stock Telegram:"
-    for p in "$platform"/patches/*.patch; do
+    for p in "$source"/patches/*.patch; do
         subject=$(awk '/^Subject: /{s=$0; while ((getline l) > 0 && l ~ /^ /) s = s l; print s; exit}' "$p")
         echo "· $(esc <<<"${subject#Subject: \[PATCH\] }")"
     done
@@ -50,16 +53,39 @@ caption=$(
 
 api="https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN"
 reply=$(mktemp)
+
+# The channel id as people paste it: a t.me link or a bare name becomes @name,
+# a bare number gets the -100 a channel id starts with.
+chat=$(tr -d '[:space:]"' <<<"$TELEGRAM_CHANNEL_ID")
+chat=${chat#http*://}; chat=${chat#t.me/}; chat=${chat%/}
+if [[ $chat == c/* ]]; then chat=${chat#c/}; chat=${chat%%/*}; fi
+if [[ $chat =~ ^[0-9]+$ ]]; then
+    [[ $chat == 100?????????? ]] && chat=-$chat || chat=-100$chat
+elif [[ $chat =~ ^[A-Za-z] ]]; then
+    chat=@$chat
+fi
+
+# Say which of the two things is wrong before posting anything.
+code=$(curl -sS -o "$reply" -w '%{http_code}' "$api/getMe")
+if [[ $code != 200 ]]; then
+    echo "::error::TELEGRAM_BOT_TOKEN is wrong or was revoked (HTTP $code). Copy it again from @BotFather and set the secret."
+    exit 1
+fi
+code=$(curl -sS -o "$reply" -w '%{http_code}' --form-string chat_id="$chat" "$api/getChat")
+if [[ $code != 200 ]]; then
+    echo "::error::The bot works, but it cannot see the channel: $(jq -r .description "$reply"). Either the bot is not an administrator of the channel, or TELEGRAM_CHANNEL_ID is not that channel. See USAGE.md, announcements."
+    exit 1
+fi
 # Bot API limits: 50 MB per uploaded file, 1024 characters per caption.
 # --form-string: with -F a value starting with < or @ (the caption, an
 # @channel) would be read as a file name.
 if (( $(stat -c %s "$file") < 50000000 && ${#caption} <= 1024 )); then
     how="the file"
-    code=$(curl -sS -o "$reply" -w '%{http_code}' --form-string chat_id="$TELEGRAM_CHANNEL_ID" \
+    code=$(curl -sS -o "$reply" -w '%{http_code}' --form-string chat_id="$chat" \
         --form-string parse_mode=HTML --form-string caption="$caption" -F document=@"$file" "$api/sendDocument")
 else
     how="a link ($(( $(stat -c %s "$file") / 1000000 )) MB is over the bot upload limit)"
-    code=$(curl -sS -o "$reply" -w '%{http_code}' --form-string chat_id="$TELEGRAM_CHANNEL_ID" \
+    code=$(curl -sS -o "$reply" -w '%{http_code}' --form-string chat_id="$chat" \
         --form-string parse_mode=HTML --form-string text="$caption" "$api/sendMessage")
 fi
 if [[ $code != 200 ]]; then
