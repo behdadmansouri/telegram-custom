@@ -26,6 +26,7 @@
 - [ ] 🤖 **Each `main` release has an attestation and a channel post** - `gh attestation verify` on the APK; the post in the channel.
 
 ## 🤔 Needs your call
+- [ ] 🧍 **What to cut from the new versions?** `S`: SIM diagnostics, the News feed, Money, the AI rewrite button, widgets that run without a tap: [report](docs/archive/2026-12-23-whats-new.md)
 - [ ] 🧍 **More hardening: which of these?** `S`: typing previews, secret-chat previews, static stickers in untrusted chats, local drafts, no Google libs: [plan](docs/plan.md) → batch 2 step 6
 - [ ] 🧍 **Back up `.secrets/`** `S`: the Android signing key; lose it and every update needs an uninstall
 - [ ] 🧍 **Spy essentials: encrypt the saved deleted messages?** `S` `think`: my pick is encrypted under the local passcode (AyuGram keeps them in plaintext)
