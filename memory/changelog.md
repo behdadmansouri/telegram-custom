@@ -9,3 +9,4 @@
 - 2026-10-24: first desktop Release (desktop-v7.2.5-b7) installed via `install.sh --release`; local source/build cache (6.7 GB) deleted.
 - 2026-10-25: daily automatic upstream bumps (Android: DrKLO `update to X`; desktop: Manjaro stable's version when the Arch recipe is unchanged), released when they build, an issue when not.
 - 2026-10-25: `desktop/auto-update.sh --enable` sets up a daily laptop update with notifications; phone updates through Obtainium.
+- 2026-12-23: desktop 7.5.2 installed on the laptop from the branch build; 7.2.5 crashed after the 2026-12-20 Manjaro update.

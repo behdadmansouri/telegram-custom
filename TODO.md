@@ -5,7 +5,8 @@
 - [ ] 🧍 **Delete the stale `TG_BOT_TOKEN` and `TG_CHANNEL` repo secrets** `S`: replaced by `TELEGRAM_*`; `TG_CHANNEL` held a placeholder
 - [ ] 🤖 **Merge `android-gallery-trash` to `main` once tried on the phone** `S`: CI build of the branch, then the first Release
 - [ ] 🧍 **Turn on the laptop's daily update** `S`: run `desktop/auto-update.sh --enable` once (my attempt was blocked as unapproved persistence)
-- [ ] 🤖 **Port desktop to the current Arch recipe, then release** `M` `think`: Manjaro stable is on 7.5.2 and today's libjxl 0.13 update broke the 7.2.5 build (needs `libjxl.so.0.12`); it runs only through a stopgap, the old libjxl from pacman's cache in `~/.local/opt/telegram-custom-compat/lib` plus `LD_LIBRARY_PATH` in the launcher. After a new release installs, delete that folder. Issues #4, #7
+- [ ] 🧍 **OK the merge of `port/desktop-7.5.2` to `main`** `M`: publishes the desktop Release (batch 2 comes with it: trust model, 8 accounts, build number). 7.5.2 runs on the laptop from the branch build, but the newest Release is still 7.2.5, which crashes on current Manjaro. Closes issues #4, #7: [docs/port-7.5.2.md](docs/port-7.5.2.md)
+- [ ] 🤖 **Delete `~/.local/share/TelegramCustom.bak-7.2.5-20261223`** `S`: the profile from before 7.5.2 (784 MB); after a week of 7.5.2 working
 - [ ] 🧍 **Install Obtainium on the phone and add this repo** `S`: steps in [USAGE.md](USAGE.md) → android
 - [ ] 🤖 **Batch-2 patches** `M`: build number in the menus, captioned photos auto-ungroup, 8 accounts: batch 2 step 4
 - [ ] 🤖 **Trust model** `L` `think`: trusted chats load media, untrusted load nothing: [docs/trust.md](docs/trust.md)
