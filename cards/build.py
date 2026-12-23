@@ -15,10 +15,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PLATFORMS = ("android", "desktop")
 # Patches that need no card: the page itself.
-NO_CARD = ("Whats-custom",)
+NO_CARD = ("What-s-custom",)
 # What the apps can draw and do. Adding a name here means adding it in the app too.
 ICONS = {"channel", "emoji", "read", "stealth", "image", "send", "info", "photo_set", "user", "notifications",
-         "logo", "stats", "phone", "payment", "bot", "lock", "file", "delete"}
+         "logo", "stats", "phone", "payment", "bot", "ticks", "lock", "file", "delete"}
 TOGGLES = {"android": {"ghostMode", "autoUngroupCaptioned"}, "desktop": {"ghostMode", "notifyWithoutDelay"}}
 OPEN = {"android": {"saved", "attach", "about", "trust"}, "desktop": {"saved", "about", "trust"}}
 KEYS = {"id", "patch", "title", "line", "icon", "stock", "ours", "toggle", "open", "hint"}
@@ -71,7 +71,7 @@ def problems(cards):
         for platform in card["patch"]:
             for mod in [pick(m, platform) for m in card["stock"] + card["ours"]]:
                 kind, _, arg = mod.partition(":")
-                if kind not in ("badge", "sub", "label", "strike") or (kind == "sub" and arg not in ICONS):
+                if kind not in ("badge", "icon", "label", "strike", "sub") or (kind in ("icon", "sub") and arg not in ICONS):
                     yield f"{name}: unknown drawing {mod}"
             for key, known in (("toggle", TOGGLES), ("open", OPEN)):
                 if key in card and pick(card[key], platform) not in known[platform]:

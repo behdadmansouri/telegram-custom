@@ -1,0 +1,587 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: telegram-custom <telegram-custom@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 08:03:52 -0500
+Subject: [PATCH] What's custom
+
+A settings page, opened from the main menu under Ghost mode: one card per
+patch with a before/after drawing, a switch where there is one (Ghost mode,
+instant notifications) and a "Show me" button where there is a place to go.
+
+The cards are data: desktop/build.sh writes Resources/custom/whats-custom.json
+(and the stock logo) from cards/whats-custom.json in our repository, which the
+Android build can read too. Instant notifications gets its switch here, on by
+default, key "notifyWithoutDelay" in custom.json.
+---
+ Telegram/CMakeLists.txt                       |   3 +
+ Telegram/Resources/qrc/telegram/custom.qrc    |   6 +
+ .../SourceFiles/custom/custom_settings.cpp    |  17 +
+ Telegram/SourceFiles/custom/custom_settings.h |   5 +
+ .../custom/custom_whats_custom.cpp            | 385 ++++++++++++++++++
+ .../SourceFiles/custom/custom_whats_custom.h  |  20 +
+ .../window/notifications_manager.cpp          |   3 +-
+ .../SourceFiles/window/window_main_menu.cpp   |   7 +
+ 8 files changed, 445 insertions(+), 1 deletion(-)
+ create mode 100644 Telegram/Resources/qrc/telegram/custom.qrc
+ create mode 100644 Telegram/SourceFiles/custom/custom_whats_custom.cpp
+ create mode 100644 Telegram/SourceFiles/custom/custom_whats_custom.h
+
+diff --git a/Telegram/CMakeLists.txt b/Telegram/CMakeLists.txt
+index e2ef779a6..baeab7633 100644
+--- a/Telegram/CMakeLists.txt
++++ b/Telegram/CMakeLists.txt
+@@ -691,6 +691,8 @@ PRIVATE
+     custom/custom_trust.cpp
+     custom/custom_trust.h
+     custom/custom_trust_rules.h
++    custom/custom_whats_custom.cpp
++    custom/custom_whats_custom.h
+     core/application.cpp
+     core/application.h
+     core/proxy_rotation_manager.cpp
+@@ -3014,6 +3016,7 @@ PRIVATE
+     qrc/emoji_8.qrc
+     qrc/emoji_preview.qrc
+     qrc/telegram/animations.qrc
++    qrc/telegram/custom.qrc
+     qrc/telegram/export.qrc
+     qrc/telegram/export_rich.qrc
+     qrc/telegram/picker.qrc
+diff --git a/Telegram/Resources/qrc/telegram/custom.qrc b/Telegram/Resources/qrc/telegram/custom.qrc
+new file mode 100644
+index 000000000..c906fa0f6
+--- /dev/null
++++ b/Telegram/Resources/qrc/telegram/custom.qrc
+@@ -0,0 +1,6 @@
++<RCC>
++  <qresource prefix="/custom">
++    <file alias="whats-custom.json">../../custom/whats-custom.json</file>
++    <file alias="telegram-logo.png">../../custom/telegram-logo.png</file>
++  </qresource>
++</RCC>
+diff --git a/Telegram/SourceFiles/custom/custom_settings.cpp b/Telegram/SourceFiles/custom/custom_settings.cpp
+index 21469a449..3dec73916 100644
+--- a/Telegram/SourceFiles/custom/custom_settings.cpp
++++ b/Telegram/SourceFiles/custom/custom_settings.cpp
+@@ -15,6 +15,7 @@ namespace {
+ struct State {
+ 	base::flat_set<FilterId> hiddenFolderCounters;
+ 	bool ghostMode = false;
++	bool notifyWithoutDelay = true;
+ 	rpl::event_stream<> changes;
+ };
+ 
+@@ -35,6 +36,8 @@ State &Get() {
+ 				state.hiddenFolderCounters.emplace(FilterId(id.toInt()));
+ 			}
+ 			state.ghostMode = object.value(u"ghostMode"_q).toBool();
++			state.notifyWithoutDelay = object.value(
++				u"notifyWithoutDelay"_q).toBool(true);
+ 		}
+ 	}
+ 	return state;
+@@ -53,6 +56,7 @@ void Save() {
+ 	}
+ 	object.insert(u"hiddenFolderCounters"_q, list);
+ 	object.insert(u"ghostMode"_q, Get().ghostMode);
++	object.insert(u"notifyWithoutDelay"_q, Get().notifyWithoutDelay);
+ 
+ 	// Atomic: a crash mid-write can't truncate the old file.
+ 	auto file = QSaveFile(Path());
+@@ -98,4 +102,17 @@ void SetGhostMode(bool enabled) {
+ 	}
+ }
+ 
++bool NotifyWithoutDelay() {
++	return Get().notifyWithoutDelay;
++}
++
++void SetNotifyWithoutDelay(bool enabled) {
++	auto &state = Get();
++	if (state.notifyWithoutDelay != enabled) {
++		state.notifyWithoutDelay = enabled;
++		Save();
++		state.changes.fire({});
++	}
++}
++
+ } // namespace Custom
+diff --git a/Telegram/SourceFiles/custom/custom_settings.h b/Telegram/SourceFiles/custom/custom_settings.h
+index fb26f75cb..225aa75a6 100644
+--- a/Telegram/SourceFiles/custom/custom_settings.h
++++ b/Telegram/SourceFiles/custom/custom_settings.h
+@@ -18,4 +18,9 @@ void ToggleFolderCounterHidden(FilterId id);
+ [[nodiscard]] bool GhostMode();
+ void SetGhostMode(bool enabled);
+ 
++// Notify at once instead of waiting to see whether another online device
++// reads the message first. On unless switched off in "What's custom".
++[[nodiscard]] bool NotifyWithoutDelay();
++void SetNotifyWithoutDelay(bool enabled);
++
+ } // namespace Custom
+diff --git a/Telegram/SourceFiles/custom/custom_whats_custom.cpp b/Telegram/SourceFiles/custom/custom_whats_custom.cpp
+new file mode 100644
+index 000000000..a868a6518
+--- /dev/null
++++ b/Telegram/SourceFiles/custom/custom_whats_custom.cpp
+@@ -0,0 +1,385 @@
++// telegram-custom: see custom_whats_custom.h.
++#include "custom/custom_whats_custom.h"
++
++#include "api/api_updates.h"
++#include "boxes/about_box.h"
++#include "core/version.h"
++#include "custom/custom_settings.h"
++#include "custom/custom_trust.h"
++#include "data/data_user.h"
++#include "main/main_session.h"
++#include "ui/layers/generic_box.h"
++#include "ui/painter.h"
++#include "ui/vertical_list.h"
++#include "ui/widgets/buttons.h"
++#include "ui/widgets/labels.h"
++#include "ui/wrap/vertical_layout.h"
++#include "window/main_window.h"
++#include "window/window_controller.h"
++#include "window/window_session_controller.h"
++
++#include "styles/style_chat.h"
++#include "styles/style_dialogs.h"
++#include "styles/style_layers.h"
++#include "styles/style_menu_icons.h"
++#include "styles/style_settings.h"
++#include "styles/style_widgets.h"
++
++#include <QtCore/QFile>
++#include <QtCore/QJsonArray>
++#include <QtCore/QJsonDocument>
++#include <QtCore/QJsonObject>
++
++namespace Custom {
++namespace {
++
++using Controller = Window::SessionController;
++
++// Sizes at 100% interface scale.
++constexpr auto kDisc = 56;
++constexpr auto kIcon = 36;
++constexpr auto kSubDisc = 26;
++constexpr auto kSubIcon = 20;
++constexpr auto kTop = 6; // room for the counter above the disc
++constexpr auto kLabelSkip = 6;
++constexpr auto kArrow = 28;
++
++struct Card {
++	QString patch;
++	QString title;
++	QString line;
++	QString icon;
++	QStringList stock;
++	QStringList ours;
++	QString toggle;
++	QString open;
++	QString hint;
++};
++
++struct Cards {
++	int patches = 0;
++	std::vector<Card> list;
++};
++
++struct Toggle {
++	bool now = false;
++	Fn<void(bool)> set;
++};
++
++[[nodiscard]] Cards ReadCards() {
++	auto file = QFile(u":/custom/whats-custom.json"_q);
++	if (!file.open(QIODevice::ReadOnly)) {
++		return {};
++	}
++	const auto root = QJsonDocument::fromJson(file.readAll()).object();
++	const auto strings = [](const QJsonValue &value) {
++		auto result = QStringList();
++		for (const auto &entry : value.toArray()) {
++			result.push_back(entry.toString());
++		}
++		return result;
++	};
++	auto result = Cards{ .patches = root.value(u"patches"_q).toInt() };
++	for (const auto &entry : root.value(u"cards"_q).toArray()) {
++		const auto card = entry.toObject();
++		result.list.push_back({
++			.patch = card.value(u"patch"_q).toString(),
++			.title = card.value(u"title"_q).toString(),
++			.line = card.value(u"line"_q).toString(),
++			.icon = card.value(u"icon"_q).toString(),
++			.stock = strings(card.value(u"stock"_q)),
++			.ours = strings(card.value(u"ours"_q)),
++			.toggle = card.value(u"toggle"_q).toString(),
++			.open = card.value(u"open"_q).toString(),
++			.hint = card.value(u"hint"_q).toString(),
++		});
++	}
++	return result;
++}
++
++[[nodiscard]] const style::icon *IconByName(const QString &name) {
++	static const auto map = base::flat_map<QString, const style::icon*>{
++		{ u"bot"_q, &st::menuIconBot },
++		{ u"channel"_q, &st::menuIconChannel },
++		{ u"delete"_q, &st::menuIconDelete },
++		{ u"emoji"_q, &st::menuIconEmoji },
++		{ u"file"_q, &st::menuIconFile },
++		{ u"image"_q, &st::menuIconPhoto },
++		{ u"info"_q, &st::menuIconInfo },
++		{ u"lock"_q, &st::menuIconLock },
++		{ u"notifications"_q, &st::menuIconNotifications },
++		{ u"payment"_q, &st::menuIconPayment },
++		{ u"phone"_q, &st::menuIconPhone },
++		{ u"photo_set"_q, &st::menuIconPhotoSet },
++		{ u"read"_q, &st::menuIconMarkRead },
++		{ u"send"_q, &st::menuIconSend },
++		{ u"stats"_q, &st::menuIconStats },
++		{ u"stealth"_q, &st::menuIconStealth },
++		{ u"ticks"_q, &st::whoReadChecks },
++		{ u"user"_q, &st::menuIconUserShow },
++	};
++	const auto i = map.find(name);
++	return (i != end(map)) ? i->second : nullptr;
++}
++
++void PaintIcon(QPainter &p, const QString &name, QRect rect) {
++	if (const auto icon = IconByName(name)) {
++		// The menu icons are 24px: ask for a bigger rendering, not a stretch.
++		const auto scale = std::clamp(
++			(style::Scale() * rect.width()) / std::max(icon->width(), 1),
++			style::kScaleMin,
++			style::kScaleMax / style::DevicePixelRatio());
++		p.drawImage(rect, icon->instance(st::windowFg->c, scale));
++	}
++}
++
++[[nodiscard]] QString FillVersion(QString text) {
++	return text.replace(
++		u"{version}"_q,
++		QString::fromLatin1(AppVersionStr)
++	).replace(u"{build}"_q, currentVersionShortText());
++}
++
++// One side of a card: a disc with the icon, what `mods` add, the label.
++void PaintGlyph(
++		QPainter &p,
++		const Card &card,
++		const QStringList &mods,
++		bool ours,
++		QRect column) {
++	const auto px = [](int value) { return style::ConvertScale(value); };
++	const auto disc = QRect(
++		column.x() + (column.width() - px(kDisc)) / 2,
++		column.y() + px(kTop),
++		px(kDisc),
++		px(kDisc));
++	const auto inside = [&](int size) {
++		const auto skip = (disc.width() - px(size)) / 2;
++		return QRect(disc.topLeft() + QPoint(skip, skip), QSize(px(size), px(size)));
++	};
++
++	auto hq = PainterHighQualityEnabler(p);
++	p.setPen(Qt::NoPen);
++	p.setBrush(st::windowBgOver);
++	p.drawEllipse(disc);
++	auto icon = card.icon;
++	for (const auto &mod : mods) {
++		if (mod.startsWith(u"icon:"_q)) {
++			icon = mod.mid(5);
++		}
++	}
++	if (icon == u"logo"_q) {
++		static const auto stock = QImage(u":/custom/telegram-logo.png"_q);
++		p.drawImage(inside(kIcon + 4), ours ? Window::LogoNoMargin() : stock);
++	} else {
++		PaintIcon(p, icon, inside(kIcon));
++	}
++	for (const auto &mod : mods) {
++		const auto kind = mod.section(':', 0, 0);
++		const auto value = mod.section(':', 1);
++		if (kind == u"strike"_q) {
++			const auto skip = px(9);
++			const auto from = disc.topLeft() + QPoint(skip, skip);
++			const auto till = disc.topLeft()
++				+ QPoint(disc.width() - skip, disc.height() - skip);
++			for (const auto &[color, width] : {
++				std::pair(st::windowBgOver->c, 6),
++				std::pair(st::attentionButtonFg->c, 3),
++			}) {
++				p.setPen(QPen(color, px(width), Qt::SolidLine, Qt::RoundCap));
++				p.drawLine(from, till);
++			}
++			p.setPen(Qt::NoPen);
++		} else if (kind == u"sub"_q) {
++			const auto size = px(kSubDisc);
++			const auto sub = QRect(
++				disc.x() + disc.width() - size + px(2),
++				disc.y() + disc.height() - size + px(2),
++				size,
++				size);
++			const auto skip = (size - px(kSubIcon)) / 2;
++			p.setBrush(st::windowBg);
++			p.drawEllipse(sub);
++			PaintIcon(p, value, sub.marginsRemoved({ skip, skip, skip, skip }));
++		} else if (kind == u"badge"_q) {
++			const auto &font = st::semiboldFont;
++			const auto height = font->height + px(2);
++			const auto width = std::max(font->width(value) + px(10), height);
++			const auto badge = QRect(
++				disc.x() + disc.width() - px(6) - width / 2,
++				disc.y() - px(4),
++				width,
++				height);
++			const auto border = px(2);
++			p.setBrush(st::windowBg);
++			p.drawRoundedRect(
++				badge.marginsAdded({ border, border, border, border }),
++				height / 2. + border,
++				height / 2. + border);
++			p.setBrush(st::dialogsUnreadBg);
++			p.drawRoundedRect(badge, height / 2., height / 2.);
++			p.setFont(font);
++			p.setPen(st::dialogsUnreadFg);
++			p.drawText(badge, value, style::al_center);
++			p.setPen(Qt::NoPen);
++		} else if (kind == u"label"_q) {
++			const auto &font = st::normalFont;
++			p.setFont(font);
++			p.setPen(ours ? st::windowActiveTextFg : st::windowSubTextFg);
++			p.drawText(
++				QRect(
++					column.x(),
++					disc.y() + disc.height() + px(kLabelSkip),
++					column.width(),
++					font->height),
++				font->elided(FillVersion(value), column.width()),
++				style::al_top);
++			p.setPen(Qt::NoPen);
++		}
++	}
++}
++
++// Stock on the left, an arrow, ours on the right.
++[[nodiscard]] object_ptr<Ui::RpWidget> MakeBeforeAfter(
++		QWidget *parent,
++		const Card &card) {
++	auto result = object_ptr<Ui::RpWidget>(parent);
++	const auto raw = result.data();
++	raw->setAttribute(Qt::WA_TransparentForMouseEvents);
++	raw->resize(
++		raw->width(),
++		style::ConvertScale(kTop + kDisc + kLabelSkip) + st::normalFont->height);
++	raw->paintRequest() | rpl::on_next([=] {
++		auto p = QPainter(raw);
++		const auto arrow = style::ConvertScale(kArrow);
++		const auto column = (raw->width() - arrow) / 2;
++		PaintGlyph(p, card, card.stock, false, { 0, 0, column, raw->height() });
++		PaintGlyph(
++			p,
++			card,
++			card.ours,
++			true,
++			{ column + arrow, 0, column, raw->height() });
++
++		auto hq = PainterHighQualityEnabler(p);
++		const auto head = style::ConvertScale(5);
++		const auto y = style::ConvertScale(kTop + kDisc / 2);
++		const auto right = column + arrow;
++		p.setPen(QPen(
++			st::windowSubTextFg->c,
++			style::ConvertScale(2),
++			Qt::SolidLine,
++			Qt::RoundCap,
++			Qt::RoundJoin));
++		p.setBrush(Qt::NoBrush);
++		p.drawLine(column, y, right, y);
++		p.drawPolyline(QPolygon({
++			QPoint(right - head, y - head),
++			QPoint(right, y),
++			QPoint(right - head, y + head),
++		}));
++	}, raw->lifetime());
++	return result;
++}
++
++[[nodiscard]] std::optional<Toggle> ToggleByName(
++		const QString &name,
++		not_null<Controller*> controller) {
++	if (name == u"ghostMode"_q) {
++		return Toggle{ GhostMode(), [=](bool enabled) {
++			SetGhostMode(enabled);
++			controller->session().updates().updateOnline(crl::now());
++		} };
++	} else if (name == u"notifyWithoutDelay"_q) {
++		return Toggle{ NotifyWithoutDelay(), SetNotifyWithoutDelay };
++	}
++	return std::nullopt;
++}
++
++[[nodiscard]] Fn<void()> OpenByName(
++		const QString &name,
++		const QString &hint,
++		not_null<Controller*> controller) {
++	if (name == u"about"_q) {
++		return [=] { controller->show(Box(AboutBox)); };
++	} else if (name == u"trust"_q) {
++		return [=] {
++			controller->show(Box(TrustSettingsBox, &controller->session()));
++		};
++	} else if (name == u"saved"_q) {
++		return [=] {
++			controller->window().hideSettingsAndLayer();
++			controller->showPeerHistory(controller->session().user());
++			if (!hint.isEmpty()) {
++				controller->showToast(hint);
++			}
++		};
++	}
++	return nullptr;
++}
++
++void AddCard(
++		not_null<Ui::VerticalLayout*> container,
++		not_null<Controller*> controller,
++		const Card &card) {
++	const auto side = st::defaultSubsectionTitlePadding.left();
++	const auto row = style::margins(side, 0, side, 0);
++	const auto skip = st::defaultVerticalListSkip;
++	Ui::AddSkip(container);
++	Ui::AddSubsectionTitle(container, rpl::single(card.title));
++	container->add(
++		object_ptr<Ui::FlatLabel>(container, card.line, st::boxLabel),
++		row);
++	Ui::AddSkip(container, 2 * skip);
++	container->add(
++		MakeBeforeAfter(container, card),
++		row,
++		style::al_justify);
++	Ui::AddSkip(container, 2 * skip);
++	if (const auto toggle = ToggleByName(card.toggle, controller)) {
++		container->add(object_ptr<Ui::SettingsButton>(
++			container,
++			rpl::single(card.title),
++			st::settingsButtonNoIcon
++		))->toggleOn(
++			rpl::single(toggle->now)
++		)->toggledChanges() | rpl::on_next(toggle->set, container->lifetime());
++	}
++	if (const auto open = OpenByName(card.open, card.hint, controller)) {
++		container->add(object_ptr<Ui::SettingsButton>(
++			container,
++			rpl::single(u"Show me"_q),
++			st::settingsButtonLightNoIcon
++		))->setClickedCallback(open);
++	}
++	Ui::AddSkip(container);
++	Ui::AddDividerText(
++		container,
++		rpl::single(u"patch "_q + card.patch.section('-', 0, 0)));
++}
++
++} // namespace
++
++WhatsCustom::WhatsCustom(
++	QWidget *parent,
++	not_null<Window::SessionController*> controller)
++: Section(parent, controller) {
++	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
++	const auto cards = ReadCards();
++	Ui::AddDividerText(
++		content,
++		rpl::single(u"Telegram %1 plus %2 patches. Left: the official app. "
++			"Right: this one."_q.arg(
++				QString::fromLatin1(AppVersionStr),
++				QString::number(cards.patches))));
++	for (const auto &card : cards.list) {
++		AddCard(content, controller, card);
++	}
++	Ui::ResizeFitChild(this, content);
++}
++
++rpl::producer<QString> WhatsCustom::title() {
++	return rpl::single(u"What's custom"_q);
++}
++
++} // namespace Custom
+diff --git a/Telegram/SourceFiles/custom/custom_whats_custom.h b/Telegram/SourceFiles/custom/custom_whats_custom.h
+new file mode 100644
+index 000000000..8a7df1f85
+--- /dev/null
++++ b/Telegram/SourceFiles/custom/custom_whats_custom.h
+@@ -0,0 +1,20 @@
++// telegram-custom: the "What's custom" page, one card per patch, each with a
++// before/after drawing. The texts are not here: desktop/build.sh writes them
++// to Resources/custom/whats-custom.json from cards/ in our repository.
++#pragma once
++
++#include "settings/settings_common_session.h"
++
++namespace Custom {
++
++class WhatsCustom final : public Settings::Section<WhatsCustom> {
++public:
++	WhatsCustom(
++		QWidget *parent,
++		not_null<Window::SessionController*> controller);
++
++	[[nodiscard]] rpl::producer<QString> title() override;
++
++};
++
++} // namespace Custom
+diff --git a/Telegram/SourceFiles/window/notifications_manager.cpp b/Telegram/SourceFiles/window/notifications_manager.cpp
+index bd12e3c7b..4cf42602f 100644
+--- a/Telegram/SourceFiles/window/notifications_manager.cpp
++++ b/Telegram/SourceFiles/window/notifications_manager.cpp
+@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
+ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ */
+ #include "window/notifications_manager.h"
++#include "custom/custom_settings.h" // telegram-custom
+ 
+ #include "api/api_reactions_notify_settings.h"
+ #include "api/api_updates.h"
+@@ -432,7 +433,7 @@ System::Timing System::countTiming(
+ 	const bool isOnline = updates.lastWasOnline();
+ 	const auto otherNotOld = ((cOtherOnline() * 1000LL) + config.onlineCloudTimeout > t * 1000LL);
+ 	const bool otherLaterThanMe = (cOtherOnline() * 1000LL + (ms - updates.lastSetOnline()) > t * 1000LL);
+-	if (true) {
++	if (Custom::NotifyWithoutDelay()) {
+ 		// telegram-custom: notify right away instead of waiting to see
+ 		// whether another online device reads it first.
+ 	} else if (!isOnline && otherNotOld && otherLaterThanMe) {
+diff --git a/Telegram/SourceFiles/window/window_main_menu.cpp b/Telegram/SourceFiles/window/window_main_menu.cpp
+index 94ec7fe2c..1d2d32224 100644
+--- a/Telegram/SourceFiles/window/window_main_menu.cpp
++++ b/Telegram/SourceFiles/window/window_main_menu.cpp
+@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ */
+ #include "window/window_main_menu.h"
+ #include "custom/custom_settings.h" // telegram-custom
++#include "custom/custom_whats_custom.h" // telegram-custom
+ #include "api/api_updates.h" // telegram-custom
+ 
+ #include "api/api_news_feed.h"
+@@ -830,6 +831,12 @@ void MainMenu::setupMenu() {
+ 		Custom::SetGhostMode(enabled);
+ 		_controller->session().updates().updateOnline(crl::now());
+ 	}, _menu->lifetime());
++	addAction( // telegram-custom
++		rpl::single(u"What's custom"_q),
++		{ &st::menuIconCustomize }
++	)->setClickedCallback([=] {
++		controller->showSettings(Custom::WhatsCustom::Id());
++	});
+ 
+ 	_nightThemeToggle = addAction(
+ 		tr::lng_menu_night_mode(),
+-- 
+2.56.1
+

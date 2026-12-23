@@ -1,143 +1,198 @@
 #!/usr/bin/env python3
-"""Contact sheet of the "What's custom" glyphs (docs/whats-custom.md section 2): the Pillow fallback.
+"""Mock-up of the desktop "What's custom" page: every card of cards/whats-custom.json, day and night.
 
-Usage: python3 -I .github/whats-custom-sheet.py <tdesktop Telegram/Resources dir> <out dir>
-Reads icons/menu/*@3x.png (white on black, used as masks) and art/logo_256.png from the
-tdesktop 7.2.5 full tarball; writes 2026-10-25-whats-custom-sheet-day.png and -night.png at 2x.
-CARDS mirrors the glyph table in the doc: keep the two in step by hand (modifier strings are
-the same ones the Qt painter will use: badge:N, sub:<icon>, strike, label:<text>).
+Usage: python3 .github/whats-custom-sheet.py <patched tdesktop tree> <out dir>
+Writes whats-custom-day.png and whats-custom-night.png. A drawing, not a screenshot: it repeats the sizes of
+custom/custom_whats_custom.cpp (patch 0014) by hand, with the real icons, fonts and theme colours of the tree.
+Needs python-pillow and Open Sans.
 """
-import colorsys, sys
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import zipfile
 from pathlib import Path
+
 from PIL import Image, ImageDraw, ImageFont
 
-# slug, title, shown on, icon, stock mods, ours mods, one-liner.  icon "logo*" = purple app logo.
-CARDS = [
-    ("No-ads", "No ads", "both", "channel", ["label:Sponsored"], ["label:Sponsored", "strike"],
-     "Sponsored messages, search ads and promoted chats are gone."),
-    ("Hide-premium-custom-emoji", "Locked emoji hidden", "both", "emoji", ["sub:lock"], ["label:sendable only"],
-     "Premium-only custom emoji are hidden instead of shown locked."),
-    ("Per-folder-unread-counter", "Folder counters", "both", "read", ["badge:48"], [],
-     "Hide the unread counter of folders you choose."),
-    ("Ghost-mode", "Ghost mode", "both", "stealth", ["label:online, read"], ["label:offline, unread"],
-     "No read receipts, typing status or online status."),
-    ("Hide-gallery-folders", "Gallery folders", "Android", "image", ["sub:file"], ["label:photos only"],
-     "The attach sheet lists only the gallery folders you pick."),
-    ("Send-and-move-to-trash", "Send and trash", "Android", "send", [], ["sub:delete"],
-     "Long-press Send to send a photo and move the original to trash."),
-    ("Build-number", "Build number", "both", "info", ["label:7.2.5"], ["label:7.2.5 TG Custom"],
-     "The version line says it is a custom build (live label in the app)."),
-    ("Send-captioned-photos-separately", "Captions kept", "Android", "photo_set",
-     ["label:0 of 3 captions"], ["label:3 of 3 captions"],
-     "Photos with their own captions are sent separately, not merged into an album."),
-    ("Eight-accounts", "8 accounts", "both", "name_show", ["badge:3"], ["badge:8"],
-     "Log in up to eight accounts instead of three."),
-    ("No-notification-delay", "Instant notifications", "desktop", "info_notifications",
-     ["label:after ~3 s"], ["label:at once"],
-     "Desktop notifications appear at once, without the built-in delay."),
-    ("Own-Linux-app-id", "Own app id", "desktop", "logo", ["label:grouped with Telegram"],
-     ["label:its own icon"], "Desktop runs under its own app id and icon, not grouped with Telegram."),
-    ("Media-trust", "Media trust", "both", "image", ["label:loads by itself"],
-     ["sub:lock", "label:tap to load"], "Photos and files load only after you tap them."),
-]
-THEMES = {  # base icon, glyph disc, grey text, accent, red, page bg, row line
-    "day": dict(fg="#222222", disc="#eef1f4", sub="#8a949e", accent="#168acd", red="#d14e4e", bg="#ffffff", line="#e3e6e9"),
-    "night": dict(fg="#f5f5f5", disc="#2b3947", sub="#8b9aa6", accent="#6ab3f3", red="#ec6a6a", bg="#17212b", line="#26333f"),
-}
-K, OUT = 4, 2            # draw at K x, save at OUT x (1 unit = 1 dp-like px)
-W, ROW, HEAD = 940, 96, 74
-GX = {"stock": 290, "arrow": 380, "ours": 470}   # glyph centre columns, in units
-FONTS = Path("/usr/share/fonts/noto")
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "desktop"))
+from purple import rotate  # noqa: E402
+
+K = 2                      # pixels per interface px
+WIDTH, COLUMNS, GAP = 392, 4, 28
+FONTS = Path("/usr/share/fonts/TTF")
+# custom_whats_custom.cpp, IconByName(), as files under Resources/icons
+ICONS = {"payment": "payments/payment_card", "user": "menu/name_show", "notifications": "menu/info_notifications",
+         "ticks": "menu/read_ticks"}
+COLORS = ("windowBg", "windowFg", "windowBgOver", "windowSubTextFg", "windowActiveTextFg", "windowBgActive",
+          "attentionButtonFg", "dialogsUnreadBg", "dialogsUnreadFg", "lightButtonFg")
 
 
-def font(size, bold=False):
-    return ImageFont.truetype(str(FONTS / ("NotoSans-Bold.ttf" if bold else "NotoSans-Regular.ttf")), int(size * K))
+def palette(tree, night):
+    telegram = tree / "Telegram"
+    text = (telegram / "lib_ui/ui/colors.palette").read_text(encoding="utf-8")
+    if night:
+        with zipfile.ZipFile(telegram / "Resources/night.tdesktop-theme") as z:
+            text += "\n" + z.read("colors.tdesktop-theme").decode("utf-8")
+    raw = dict(re.findall(r"^(\w+):\s*([#\w]+)", text, re.M))   # later lines win
+
+    def value(name):
+        return raw[name] if raw[name].startswith("#") else value(raw[name])
+    return {name: value(name)[:7] for name in COLORS}
 
 
-def tint(res, name, size, color):
-    """White-on-black icon mask -> `size` units square image in `color`."""
-    mask = Image.open(res / "icons" / "menu" / f"{name}@3x.png").convert("L").resize((int(size * K),) * 2, Image.LANCZOS)
-    img = Image.new("RGBA", mask.size, color)
-    img.putalpha(mask)
-    return img
+class Page:
+    def __init__(self, tree, cards, version, logos, t):
+        self.res, self.cards, self.version, self.logos, self.t = tree / "Telegram/Resources", cards, version, logos, t
 
+    def font(self, size, semibold=False):
+        return ImageFont.truetype(str(FONTS / f"OpenSans-{'SemiBold' if semibold else 'Regular'}.ttf"), size * K)
 
-def logo(res, purple):
-    img = Image.open(res / "art" / "logo_256.png").convert("RGBA").resize((46 * K,) * 2, Image.LANCZOS)
-    if purple:  # the app ships its own purple icon: shift hue blue -> purple
-        px = img.load()
-        for y in range(img.height):
-            for x in range(img.width):
-                r, g, b, a = px[x, y]
-                h, s, v = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
-                r, g, b = colorsys.hsv_to_rgb((h + 0.2) % 1, s, v)
-                px[x, y] = (int(r * 255), int(g * 255), int(b * 255), a)
-    return img
+    def wrap(self, text, font, width):
+        lines = [""]
+        for word in text.split():
+            longer = f"{lines[-1]} {word}".strip()
+            if font.getlength(longer) > width * K and lines[-1]:
+                lines.append(word)
+            else:
+                lines[-1] = longer
+        return lines
 
+    def icon(self, im, name, x, y, size):
+        path = self.res / "icons" / (ICONS.get(name, f"menu/{name}") + "@3x.png")
+        mask = Image.open(path).convert("L").resize((size * K,) * 2, Image.LANCZOS)
+        im.paste(Image.new("RGB", mask.size, self.t["windowFg"]), (round(x * K), round(y * K)), mask)
 
-def glyph(im, res, cx, top, icon, mods, t):
-    """One 56-unit glyph: disc + icon + at most two modifiers. cx = centre x, top = disc top (units)."""
-    d, u = ImageDraw.Draw(im), lambda v: int(v * K)
-    x0 = cx - 28
-    d.ellipse([u(x0), u(top), u(x0 + 56), u(top + 56)], fill=t["disc"])
-    if icon.startswith("logo"):
-        im.alpha_composite(logo(res, icon.endswith("*")), (u(cx - 23), u(top + 5)))
-    else:
-        im.alpha_composite(tint(res, icon, 36, t["fg"]), (u(cx - 18), u(top + 10)))
-    for m in mods:
-        kind, _, arg = m.partition(":")
-        if kind == "sub":   # small second icon bottom-right on a bg disc
-            d.ellipse([u(x0 + 31), u(top + 31), u(x0 + 57), u(top + 57)], fill=t["bg"])
-            im.alpha_composite(tint(res, arg, 20, t["fg"]), (u(x0 + 34), u(top + 34)))
-        elif kind == "badge":
-            w = 14 + 7 * len(arg)
-            d.rounded_rectangle([u(x0 + 50 - w / 2 - 2), u(top - 4), u(x0 + 50 + w / 2 + 2), u(top + 16)], u(10), fill=t["bg"])
-            d.rounded_rectangle([u(x0 + 50 - w / 2), u(top - 2), u(x0 + 50 + w / 2), u(top + 14)], u(8), fill=t["accent"])
-            d.text((u(x0 + 50), u(top + 6)), arg, font=font(11, True), fill="#ffffff", anchor="mm")
-        elif kind == "strike":
-            d.line([u(x0 + 8), u(top + 8), u(x0 + 48), u(top + 48)], fill=t["bg"], width=u(7))
-            d.line([u(x0 + 8), u(top + 8), u(x0 + 48), u(top + 48)], fill=t["red"], width=u(3.5))
-        elif kind == "label":
-            d.text((u(cx), u(top + 68)), arg, font=font(11), fill=t["sub"], anchor="mm")
+    def glyph(self, im, card, mods, ours, x, width, y):
+        big = Image.new("RGB", (width * K, 100 * K), self.t["windowBg"])   # smooth shapes: draw at 4x, shrink
+        S, t = 4, self.t
+        shapes = big.resize((width * K * S, 100 * K * S))
+        d, u = ImageDraw.Draw(shapes), K * S
+        dx, dy = (width - 56) // 2, 6
 
-
-def wrap(d, text, f, width):
-    lines, cur = [], ""
-    for w in text.split():
-        if d.textlength(cur + " " + w, font=f) > width * K and cur:
-            lines.append(cur)
-            cur = w
+        def ellipse(ax, ay, size, fill):
+            d.ellipse([ax * u, ay * u, (ax + size) * u, (ay + size) * u], fill=fill)
+        ellipse(dx, dy, 56, t["windowBgOver"])
+        big = shapes.resize(big.size, Image.LANCZOS)
+        icon = next((m[5:] for m in mods if m.startswith("icon:")), card["icon"])
+        if icon == "logo":
+            logo = self.logos[ours].resize((40 * K,) * 2, Image.LANCZOS)
+            big.paste(logo, ((dx + 8) * K, (dy + 8) * K), logo)
         else:
-            cur = (cur + " " + w).strip()
-    return lines + [cur]
+            self.icon(big, icon, dx + 10, dy + 10, 36)
+        for mod in mods:
+            kind, _, value = mod.partition(":")
+            shapes = big.resize((width * K * S, 100 * K * S))
+            d = ImageDraw.Draw(shapes)
+            if kind == "strike":
+                for color, w in ((t["windowBgOver"], 6), (t["attentionButtonFg"], 3)):
+                    d.line([(dx + 9) * u, (dy + 9) * u, (dx + 47) * u, (dy + 47) * u], fill=color, width=w * u)
+                    for cx, cy in ((dx + 9, dy + 9), (dx + 47, dy + 47)):
+                        ellipse(cx - w / 2, cy - w / 2, w, color)
+                big = shapes.resize(big.size, Image.LANCZOS)
+            elif kind == "sub":
+                ellipse(dx + 32, dy + 32, 26, t["windowBg"])
+                big = shapes.resize(big.size, Image.LANCZOS)
+                self.icon(big, value, dx + 35, dy + 35, 20)
+            elif kind == "badge":
+                f, h = self.font(13, True), 20
+                w = max(round(f.getlength(value) / K) + 10, h)
+                bx, by = dx + 56 - 6 - w // 2, dy - 4
+                for grow, color in ((2, t["windowBg"]), (0, t["dialogsUnreadBg"])):
+                    d.rounded_rectangle([(bx - grow) * u, (by - grow) * u, (bx + w + grow) * u, (by + h + grow) * u],
+                                        (h / 2 + grow) * u, fill=color)
+                big = shapes.resize(big.size, Image.LANCZOS)
+                ImageDraw.Draw(big).text(((bx + w / 2) * K, (by + h / 2) * K), value, font=f,
+                                         fill=t["dialogsUnreadFg"], anchor="mm")
+            elif kind == "label":
+                text = value.replace("{version}", self.version).replace("{build}", f"{self.version} · b42")
+                ImageDraw.Draw(big).text((width * K / 2, (dy + 56 + 6 + 9) * K), text, font=self.font(13), anchor="mm",
+                                         fill=t["windowActiveTextFg" if ours else "windowSubTextFg"])
+        im.paste(big.crop((0, 0, width * K, 86 * K)), (x * K, y * K))
+
+    def divider(self, text):
+        f = self.font(13)
+        lines = self.wrap(text, f, WIDTH - 44)
+        im = Image.new("RGB", (WIDTH * K, (8 + 18 * len(lines) + 16) * K), self.t["windowBgOver"])
+        for i, line in enumerate(lines):
+            ImageDraw.Draw(im).text((22 * K, (8 + 18 * i + 9) * K), line, font=f, fill=self.t["windowSubTextFg"], anchor="lm")
+        return im
+
+    def card(self, card):
+        t, body = self.t, self.font(14)
+        lines = self.wrap(card["line"], body, WIDTH - 44)
+        im = Image.new("RGB", (WIDTH * K, 700 * K), t["windowBg"])
+        d, y = ImageDraw.Draw(im), 6 + 7
+        d.text((22 * K, (y + 10) * K), card["title"], font=self.font(14, True), fill=t["windowActiveTextFg"], anchor="lm")
+        y += 19 + 9
+        for line in lines:
+            d.text((22 * K, (y + 11) * K), line, font=body, fill=t["windowFg"], anchor="lm")
+            y += 22
+        y += 12
+        column = (WIDTH - 44 - 28) // 2
+        self.glyph(im, card, card["stock"], False, 22, column, y)
+        self.glyph(im, card, card["ours"], True, 22 + column + 28, column, y)
+        ax, ay = 22 + column, y + 6 + 28
+        for line in ([(ax, ay), (ax + 28, ay)], [(ax + 23, ay - 5), (ax + 28, ay), (ax + 23, ay + 5)]):
+            d.line([(px * K, py * K) for px, py in line], fill=t["windowSubTextFg"], width=2 * K, joint="curve")
+        y += 86 + 12
+        if "toggle" in card:
+            d.text((22 * K, (y + 20) * K), card["title"], font=body, fill=t["windowFg"], anchor="lm")
+            on = card["toggle"] != "ghostMode"          # the defaults
+            left, color = WIDTH - 22 - 34, t["windowBgActive"] if on else t["windowSubTextFg"]
+            d.rounded_rectangle([left * K, (y + 13) * K, (left + 30) * K, (y + 27) * K], 7 * K, fill=color)
+            knob = left + (14 if on else -2)
+            d.ellipse([knob * K, (y + 11) * K, (knob + 18) * K, (y + 29) * K], fill=t["windowBg"], outline=color, width=2 * K)
+            y += 38
+        if "open" in card:
+            d.text((22 * K, (y + 20) * K), "Show me", font=body, fill=t["lightButtonFg"], anchor="lm")
+            y += 38
+        return stack([im.crop((0, 0, WIDTH * K, (y + 6) * K)), self.divider("patch " + card["patch"].split("-")[0])])
 
 
-def render(res, name, t):
-    h = HEAD + ROW * len(CARDS) + 14
-    im = Image.new("RGBA", (W * K, h * K), t["bg"])
-    d, u = ImageDraw.Draw(im), lambda v: int(v * K)
-    d.text((u(24), u(22)), "What's custom: glyph preview", font=font(18, True), fill=t["fg"], anchor="lm")
-    d.text((u(24), u(46)), f"{name}  |  12 cards, icons from tdesktop 7.2.5", font=font(11), fill=t["sub"], anchor="lm")
-    d.text((u(GX["stock"], ), u(HEAD - 16)), "Telegram", font=font(12, True), fill=t["sub"], anchor="mm")
-    d.text((u(GX["ours"]), u(HEAD - 16)), "TG Custom", font=font(12, True), fill=t["accent"], anchor="mm")
-    for i, (slug, title, on, icon, stock, ours, line) in enumerate(CARDS):
-        y = HEAD + i * ROW
-        d.line([u(24), u(y), u(W - 24), u(y)], fill=t["line"], width=u(1))
-        d.text((u(24), u(y + 28)), f"{i + 1}. {title}", font=font(14, True), fill=t["fg"], anchor="lm")
-        d.text((u(24), u(y + 50)), slug, font=font(9.5), fill=t["sub"], anchor="lm")
-        d.text((u(24), u(y + 66)), "on: " + on, font=font(9.5), fill=t["sub"], anchor="lm")
-        glyph(im, res, GX["stock"], y + 10, icon, stock, t)
-        glyph(im, res, GX["ours"], y + 10, icon + ("*" if icon == "logo" else ""), ours, t)
-        ax = GX["arrow"]
-        d.line([u(ax - 14), u(y + 38), u(ax + 10), u(y + 38)], fill=t["sub"], width=u(2))
-        d.polygon([(u(ax + 14), u(y + 38)), (u(ax + 6), u(y + 32)), (u(ax + 6), u(y + 44))], fill=t["sub"])
-        f = font(12.5)
-        for j, ln in enumerate(wrap(d, line, f, 330)):
-            d.text((u(580), u(y + 30 + j * 19)), ln, font=f, fill=t["fg"], anchor="lm")
-    return im.convert("RGB").resize((W * OUT, h * OUT), Image.LANCZOS)
+def stack(parts):
+    im = Image.new("RGB", (parts[0].width, sum(p.height for p in parts)))
+    y = 0
+    for part in parts:
+        im.paste(part, (0, y))
+        y += part.height
+    return im
+
+
+def main(tree, out):
+    with tempfile.TemporaryDirectory() as tmp:
+        flat = Path(tmp) / "cards.json"
+        subprocess.run([sys.executable, ROOT / "cards/build.py", "desktop", flat], check=True)
+        data = json.loads(flat.read_text(encoding="utf-8"))
+        # untouched even when build.sh has recoloured the tree
+        stock = subprocess.run(["git", "-C", tree, "show", "upstream:Telegram/Resources/art/logo_256_no_margin.png"],
+                               check=True, capture_output=True).stdout
+        blue, purple = Path(tmp) / "blue.png", Path(tmp) / "purple.png"
+        blue.write_bytes(stock)
+        purple.write_bytes(stock)
+        rotate(purple)
+        logos = {False: Image.open(blue).convert("RGBA"), True: Image.open(purple).convert("RGBA")}
+    version = re.search(r"^TDESKTOP_VERSION=(\S+)", (ROOT / "desktop/UPSTREAM").read_text(), re.M)[1]
+    for name in ("day", "night"):
+        page = Page(tree, data["cards"], version, logos, palette(tree, name == "night"))
+        parts = [page.divider(f"Telegram {version} plus {data['patches']} patches. Left: the official app. "
+                              "Right: this one.")] + [page.card(c) for c in data["cards"]]
+        # One long scrolling page, cut into columns to fit a picture.
+        limit, columns = sum(p.height for p in parts) / COLUMNS, [[]]
+        for part in parts:
+            if sum(p.height for p in columns[-1]) + part.height / 2 > limit and len(columns) < COLUMNS:
+                columns.append([])
+            columns[-1].append(part)
+        columns = [stack(c) for c in columns]
+        sheet = Image.new("RGB", ((WIDTH * len(columns) + GAP * (len(columns) + 1)) * K,
+                                  max(c.height for c in columns) + 2 * GAP * K), "#9aa7b3" if name == "day" else "#0b1016")
+        for i, column in enumerate(columns):
+            sheet.paste(column, ((GAP + i * (WIDTH + GAP)) * K, GAP * K))
+        sheet.save(out / f"whats-custom-{name}.png", optimize=True)
+        print(out / f"whats-custom-{name}.png", sheet.size)
 
 
 if __name__ == "__main__":
-    res, out = Path(sys.argv[1]), Path(sys.argv[2])
-    for name, t in THEMES.items():
-        render(res, name, t).save(out / f"2026-10-25-whats-custom-sheet-{name}.png")
+    main(Path(sys.argv[1]), Path(sys.argv[2]))

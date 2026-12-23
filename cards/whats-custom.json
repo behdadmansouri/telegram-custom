@@ -4,7 +4,7 @@
     "cards/build.py turns it into one flat file per platform and leaves out a card whose patch is not in that platform's patches/ folder.",
     "A new patch needs a card here (patch-lint fails without one): copy an entry, set patch.<platform> to the start of the patch file name after its number.",
     "Any text may be one string, or {\"android\": ..., \"desktop\": ...} when the platforms differ.",
-    "stock / ours: what is drawn on the icon before and after. badge:N = counter, sub:<icon> = small second icon, strike = crossed out, label:<text> = the line under it. {version} and {build} are filled in by the app.",
+    "stock / ours: what is drawn on the icon before and after. badge:N = counter, sub:<icon> = small second icon, icon:<icon> = a different icon on that side, strike = crossed out, label:<text> = the line under it. {version} and {build} are filled in by the app.",
     "toggle: a switch the app knows by that name. open: a place the app knows by that name, shown as a \"Show me\" button. hint: what to do there."
   ],
   "cards": [
@@ -15,7 +15,7 @@
       "line": "Sponsored messages, search ads, promoted chats and ads in the News feed are gone.",
       "icon": "channel",
       "stock": ["label:Sponsored"],
-      "ours": ["strike", "label:Sponsored"]
+      "ours": ["strike", "label:no ads"]
     },
     {
       "id": "locked-emoji",
@@ -46,7 +46,7 @@
       "title": "Ghost mode",
       "line": "No read receipts, typing status or online status. Sending a message still shows you online for a moment.",
       "icon": "stealth",
-      "stock": ["label:online, read"],
+      "stock": ["icon:ticks", "label:online, read"],
       "ours": ["label:offline, unread"],
       "toggle": "ghostMode"
     },
@@ -115,8 +115,8 @@
       "title": "8 accounts",
       "line": "Log in to up to eight accounts without Premium. Always on, so none of them gets locked out.",
       "icon": "user",
-      "stock": ["badge:3"],
-      "ours": ["badge:8"]
+      "stock": ["badge:3", "label:up to 3"],
+      "ours": ["badge:8", "label:up to 8"]
     },
     {
       "id": "media-trust",
