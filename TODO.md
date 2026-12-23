@@ -16,7 +16,8 @@
   6) A bot's widget shows "Tap to run the widget", and scrolling or long-pressing over it still works.
   7) No Wallet entry in Settings, and no AI button in the message field with 3+ lines typed.
 - [ ] 🤖 **Delete `~/.local/share/TelegramCustom.bak-7.2.5-20261223`** `S`: the profile from before 7.5.2 (784 MB); after a week of 7.5.2 working
-- [ ] 🤖 **Trust model on Android** `L` `think`: desktop has it; port `feat/trust-android` from 13.0.3 to the current base: [docs/trust.md](docs/trust.md)
+- [ ] 🤖 **Trust model on Android: check its first build** `S`: ported to 13.4.6 on `feat/trust-android-13.4.6`; if [run 51334553543](https://github.com/behdadmansouri/telegram-custom/actions/runs/51334553543) is red, fix what the compiler names in patch 0013
+- [ ] 🧍 **Trust model on Android: try the branch APK, then say merge** `S`: the artifact of that run installs over TG Custom; try the 13 steps in [docs/trust.md](docs/trust.md) → 4.3. Merging releases it to everyone
 - [ ] 🤖 **"What's custom" page, desktop: build it, look at it, merge** `S`: patch 0014 on `feat/whats-custom`, never built or run yet; Actions → desktop on that branch, then ☰ → What's custom; merging to `main` publishes a Release
 - [ ] 🤖 **"What's custom" page, Android** `M`: same card file, new screen: `docs/whats-custom.md` on that branch, "as built" → For Android
 - [ ] 🤖 **Spy essentials (desktop)** `L`: keep deleted + edited messages; storage question below
