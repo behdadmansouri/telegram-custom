@@ -13,3 +13,4 @@
 - 2026-12-23: both platforms stop reporting reading times and taps to Telegram; widgets run only on a tap; Money entry and AI rewrite hidden; Android sends no SIM reports; News has no ads.
 - 2026-12-23: merged to `main` for the next releases: build number next to the version and 8 accounts (both), captioned photos sent as separate messages (Android), media trust (desktop).
 - 2026-12-23: the to-do list for you went from 16 items to 6: one look at the laptop, one at the phone. Closed: the two stale `TG_*` channel secrets are already gone from the repo; the signing key backup is tracked with the other backups.
+- 2026-12-23: Android 13.4.6 (build 23) and desktop 7.5.2 (build 20) released with the cuts; build 20 installed on the laptop.

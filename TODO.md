@@ -2,12 +2,12 @@
 
 ## ⚡ Next up
 - [ ] 🧍 **Fix the channel id: Telegram answers "chat not found"** `S`: the `TELEGRAM_*` secrets are set, but the post was refused; plain `@name` or the `-100…` id, bot an admin with Post messages, then Actions → announce re-posts 13.0.3: [USAGE.md](USAGE.md) → announcements
-- [ ] 🧍 **Laptop: turn on the daily update, then look at Telegram Custom for 2 minutes** `S`: run `desktop/auto-update.sh --enable` once (my attempt was blocked as unapproved persistence). It already starts from its own app-menu entry (running 7.5.2, 2026-12-23). Look for:
+- [ ] 🧍 **Laptop: turn on the daily update, then look at Telegram Custom for 2 minutes** `S`: run `desktop/auto-update.sh --enable` once (my attempt was blocked as unapproved persistence). It already starts from its own app-menu entry (7.5.2 build 20 installed 2026-12-23; quit and reopen Telegram once to switch to it). Look for:
   1) the purple icon; ☰ → Ghost mode; right-click a folder tab → Hide unread counter.
   2) ☰ footer reads "Version 7.5.2 · b<run> – About"; the number matches the release tag's `-b<run>`.
   3) A bot's widget shows "Click to run", and scrolling or long-pressing over it still works.
   4) No Money entry in ☰, and no AI button in the message field with 3+ lines typed.
-- [ ] 🧍 **Phone: install Obtainium, add this repo, then look at TG Custom for 5 minutes** `S`: steps in [USAGE.md](USAGE.md) → android. Points 3 to 7 need a release newer than 13.2.2, the newest on 2026-12-23. Look for:
+- [ ] 🧍 **Phone: install Obtainium, add this repo, then look at TG Custom for 5 minutes** `S`: steps in [USAGE.md](USAGE.md) → android. Use 13.4.6 build 23 or newer (published 2026-12-23). Look for:
   1) It installs next to the official app as TG Custom, purple icon.
   2) No ads; Settings → Ghost mode row; long-press a folder tab → Hide unread counter; locked emoji gone from the picker.
   3) Settings footer ends "· TG Custom b<run>"; the number matches the release tag's `-b<run>`.
