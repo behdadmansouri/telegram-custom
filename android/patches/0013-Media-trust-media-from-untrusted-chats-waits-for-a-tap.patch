@@ -1,0 +1,1556 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: telegram-custom <telegram-custom@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 07:39:13 -0500
+Subject: [PATCH] Media trust: media from untrusted chats waits for a tap
+
+docs/trust.md Android v1. A chat is trusted when it is Saved Messages or
+777000, marked by hand (people: 90-day grace, then by activity), a group you
+created or a channel you run, or an active contact (3 days in 90 that they
+wrote to you in private, logged on this device in tc_activity). Your own
+non-forwarded messages always load; "Never trust" beats everything.
+
+Untrusted, with tap to load on: no auto-download (DownloadController
+funnels, story preload, rich messages, chat-list thumbnails), and one gate
+in ImageReceiver.setImage for cells, the chat list and the pinned/reply bars
+keeps only the embedded blurred thumbnail; animated and video stickers stay
+still (dice and animated emoji excepted). The first tap on such a message
+unlocks it for the session and rebinds the cell. Direct-URL web documents
+never load while the model is on. Calls with untrusted users are relay-only.
+
+Chat menu item with state-first labels, a once-per-chat toast "Media here
+waits for a tap / Trust this chat", Settings -> Media trust (nine rows).
+Rules are pure (TrustRules) and unit-tested by CI with plain javac.
+
+News feed (13.4): posts of untrusted channels keep the blurred thumbnail,
+their videos do not play and nothing is fetched ahead of the scroll.
+---
+ .../messenger/DownloadController.java         |   5 +
+ .../org/telegram/messenger/ImageLocation.java |   3 +
+ .../org/telegram/messenger/ImageReceiver.java |   8 +
+ .../telegram/messenger/MediaController.java   |   7 +-
+ .../telegram/messenger/MessagesStorage.java   |   2 +
+ .../messenger/NotificationsController.java    |   2 +-
+ .../telegram/messenger/RichMessageLayout.java |   3 +
+ .../telegram/messenger/TrustController.java   | 903 ++++++++++++++++++
+ .../org/telegram/messenger/TrustRules.java    | 123 +++
+ .../telegram/messenger/voip/VoIPService.java  |  10 +-
+ .../telegram/ui/Cells/ChatMessageCell.java    |  12 +-
+ .../org/telegram/ui/Cells/DialogCell.java     |   2 +-
+ .../java/org/telegram/ui/ChatActivity.java    |   8 +-
+ .../java/org/telegram/ui/NewsActivity.java    |   1 +
+ .../org/telegram/ui/SettingsActivity.java     |   4 +
+ .../ui/Stories/StoriesController.java         |   3 +
+ .../telegram/ui/TrustSettingsActivity.java    | 105 ++
+ 17 files changed, 1190 insertions(+), 11 deletions(-)
+ create mode 100644 TMessagesProj/src/main/java/org/telegram/messenger/TrustController.java
+ create mode 100644 TMessagesProj/src/main/java/org/telegram/messenger/TrustRules.java
+ create mode 100644 TMessagesProj/src/main/java/org/telegram/ui/TrustSettingsActivity.java
+
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/DownloadController.java b/TMessagesProj/src/main/java/org/telegram/messenger/DownloadController.java
+index 55de2fd..d10f193 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/DownloadController.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/DownloadController.java
+@@ -607,6 +607,7 @@ public class DownloadController extends BaseController implements NotificationCe
+     }
+ 
+     public boolean canDownloadMedia(MessageObject messageObject) {
++        if (!TrustController.getInstance(currentAccount).allows(messageObject)) return false; // telegram-custom: media trust
+         if (messageObject.type == MessageObject.TYPE_STORY) {
+             if (!SharedConfig.isAutoplayVideo()) return false;
+             TLRPC.TL_messageMediaStory mediaStory = (TLRPC.TL_messageMediaStory) MessageObject.getMedia(messageObject);
+@@ -650,6 +651,7 @@ public class DownloadController extends BaseController implements NotificationCe
+     }
+ 
+     public int canDownloadMediaType(MessageObject messageObject) {
++        if (!TrustController.getInstance(currentAccount).allows(messageObject)) return 0; // telegram-custom: media trust
+         if (messageObject.type == MessageObject.TYPE_STORY) {
+             if (!SharedConfig.isAutoplayVideo()) return 0;
+             TLRPC.TL_messageMediaStory mediaStory = (TLRPC.TL_messageMediaStory) MessageObject.getMedia(messageObject);
+@@ -668,6 +670,7 @@ public class DownloadController extends BaseController implements NotificationCe
+     }
+ 
+     public int canDownloadMediaType(MessageObject messageObject, long overrideSize) {
++        if (!TrustController.getInstance(currentAccount).allows(messageObject)) return 0; // telegram-custom: media trust
+         if (messageObject.type == MessageObject.TYPE_STORY) {
+             if (!SharedConfig.isAutoplayVideo()) return 0;
+             TLRPC.TL_messageMediaStory mediaStory = (TLRPC.TL_messageMediaStory) MessageObject.getMedia(messageObject);
+@@ -859,6 +862,7 @@ public class DownloadController extends BaseController implements NotificationCe
+     }
+ 
+     public int canDownloadMedia(TLRPC.Message message) {
++        if (!TrustController.getInstance(currentAccount).allows(message)) return 0; // telegram-custom: media trust
+         if (message == null || message.media instanceof TLRPC.TL_messageMediaStory) {
+             return canPreloadStories() ? 2 : 0;
+         }
+@@ -940,6 +944,7 @@ public class DownloadController extends BaseController implements NotificationCe
+     }
+ 
+     public int canDownloadMedia(TLRPC.Message message, TLRPC.MessageMedia media) {
++        if (!TrustController.getInstance(currentAccount).allows(message)) return 0; // telegram-custom: media trust
+         if (message == null || media instanceof TLRPC.TL_messageMediaStory) {
+             return canPreloadStories() ? 2 : 0;
+         }
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/ImageLocation.java b/TMessagesProj/src/main/java/org/telegram/messenger/ImageLocation.java
+index d32a2dc..3fbf898 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/ImageLocation.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/ImageLocation.java
+@@ -85,6 +85,9 @@ public class ImageLocation {
+         if (webFile == null) {
+             return null;
+         }
++        if (webFile.noproxy && TrustController.blockNoProxy()) { // telegram-custom: media trust: fetched from your own IP
++            return null;
++        }
+         ImageLocation imageLocation = new ImageLocation();
+         if (webFile.noproxy) {
+             imageLocation.path = webFile.url;
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/ImageReceiver.java b/TMessagesProj/src/main/java/org/telegram/messenger/ImageReceiver.java
+index 0a60742..14e4956 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/ImageReceiver.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/ImageReceiver.java
+@@ -570,6 +570,14 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
+     }
+ 
+     public void setImage(ImageLocation mediaLocation, String mediaFilter, ImageLocation imageLocation, String imageFilter, ImageLocation thumbLocation, String thumbFilter, Drawable thumb, long size, String ext, Object parentObject, int cacheType) {
++        if ((parentObject instanceof MessageObject || parentObject instanceof org.telegram.tgnet.tl.TL_stories.StoryItem) && TrustController.gateActive()) { // telegram-custom: media trust
++            final ImageLocation[] trust = TrustController.filter(this, parentObject, mediaLocation, imageLocation, thumbLocation);
++            if (trust != null) {
++                mediaLocation = trust[0];
++                imageLocation = trust[1];
++                thumbLocation = trust[2];
++            }
++        }
+         if (allowLoadingOnAttachedOnly && !attachedToWindow) {
+             if (setImageBackup == null) {
+                 setImageBackup = new SetImageBackup();
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/MediaController.java b/TMessagesProj/src/main/java/org/telegram/messenger/MediaController.java
+index e7805d3..4f4f431 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/MediaController.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/MediaController.java
+@@ -1985,7 +1985,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
+                     ArrayList<MessageObject> arr = (ArrayList<MessageObject>) args[1];
+                     for (int a = 0; a < arr.size(); a++) {
+                         messageObject = arr.get(a);
+-                        if ((messageObject.isVoice() || messageObject.isRoundVideo()) && !messageObject.isVoiceOnce() && !messageObject.isRoundOnce() && (!voiceMessagesPlaylistUnread || messageObject.isContentUnread() && !messageObject.isOut())) {
++                        if ((messageObject.isVoice() || messageObject.isRoundVideo()) && !messageObject.isVoiceOnce() && !messageObject.isRoundOnce() && (!voiceMessagesPlaylistUnread || messageObject.isContentUnread() && !messageObject.isOut()) && TrustController.allowsMessage(messageObject)) { // telegram-custom: media trust
+                             voiceMessagesPlaylist.add(messageObject);
+                             voiceMessagesPlaylistMap.put(messageObject.getId(), messageObject);
+                         }
+@@ -3135,7 +3135,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
+         }
+         final File cacheFile = file != null ? file : FileLoader.getInstance(currentAccount).getPathToMessage(nextAudio.messageOwner);
+         boolean exist = cacheFile.exists();
+-        if (cacheFile != file && !cacheFile.exists()) {
++        if (cacheFile != file && !cacheFile.exists() && TrustController.allowsMessage(nextAudio)) { // telegram-custom: media trust
+             FileLoader.getInstance(currentAccount).loadFile(nextAudio.getDocument(), nextAudio, FileLoader.PRIORITY_LOW, nextAudio.shouldEncryptPhotoOrVideo() ? 2 : 0);
+         }
+     }
+@@ -3174,13 +3174,14 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
+         }
+         final File cacheFile = file != null ? file : FileLoader.getInstance(currentAccount).getPathToMessage(nextAudio.messageOwner);
+         boolean exist = cacheFile.exists();
+-        if (cacheFile != file && !cacheFile.exists() && nextAudio.isMusic()) {
++        if (cacheFile != file && !cacheFile.exists() && nextAudio.isMusic() && TrustController.allowsMessage(nextAudio)) { // telegram-custom: media trust
+             FileLoader.getInstance(currentAccount).loadFile(nextAudio.getDocument(), nextAudio, FileLoader.PRIORITY_LOW, nextAudio.shouldEncryptPhotoOrVideo() ? 2 : 0);
+         }
+     }
+ 
+     public void setVoiceMessagesPlaylist(ArrayList<MessageObject> playlist, boolean unread) {
+         voiceMessagesPlaylist = playlist != null ? new ArrayList<>(playlist) : null;
++        TrustController.trimPlaylist(voiceMessagesPlaylist); // telegram-custom: media trust
+         if (voiceMessagesPlaylist != null) {
+             voiceMessagesPlaylistUnread = unread;
+             voiceMessagesPlaylistMap = new SparseArray<>();
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/MessagesStorage.java b/TMessagesProj/src/main/java/org/telegram/messenger/MessagesStorage.java
+index f6c12ca..119f8e4 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/MessagesStorage.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/MessagesStorage.java
+@@ -12811,6 +12811,7 @@ public class MessagesStorage extends BaseController {
+     }
+ 
+     private void putMessagesInternal(ArrayList<TLRPC.Message> messages, boolean withTransaction, boolean doNotUpdateDialogDate, int downloadMask, boolean ifNoLastMessage, int mode, long threadMessageId) {
++        TrustController.getInstance(currentAccount).noteIncoming(messages, mode); // telegram-custom: media trust
+         if (messages != null) {
+             ArrayList<TL_ephemeral.EphemeralMessage> ephemeralMessages = null;
+             for (TLRPC.Message message : messages) {
+@@ -17032,6 +17033,7 @@ public class MessagesStorage extends BaseController {
+     // put messages in data base while load history
+     public void putMessages(TLRPC.messages_Messages messages, long dialogId, int load_type, int max_id, boolean createDialog, int mode, long threadMessageId) {
+         storageQueue.postRunnable(() -> {
++            TrustController.getInstance(currentAccount).noteIncoming(messages.messages, mode); // telegram-custom: media trust
+             SQLitePreparedStatement state_messages = null;
+             SQLitePreparedStatement state_messages_topics = null;
+             SQLitePreparedStatement state_media = null;
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsController.java b/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsController.java
+index 962e39a..708fbdd 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsController.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsController.java
+@@ -5564,7 +5564,7 @@ public class NotificationsController extends BaseController implements Notificat
+                                     }
+                                 } else if (messageObject.getDocument() != null) {
+                                     String fileName = FileLoader.getAttachFileName(messageObject.getDocument());
+-                                    if (!pendingVoiceLoads.contains(fileName)) {
++                                    if (!pendingVoiceLoads.contains(fileName) && TrustController.allowsMessage(messageObject)) { // telegram-custom: media trust
+                                         pendingVoiceLoads.add(fileName);
+                                         getFileLoader().loadFile(messageObject.getDocument(), messageObject, FileLoader.PRIORITY_HIGH, 0);
+                                     }
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/RichMessageLayout.java b/TMessagesProj/src/main/java/org/telegram/messenger/RichMessageLayout.java
+index cab4fa4..4781368 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/RichMessageLayout.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/RichMessageLayout.java
+@@ -6901,6 +6901,7 @@ public class RichMessageLayout {
+         }
+ 
+         protected boolean computeAutoDownload() {
++            if (!TrustController.getInstance(root.currentAccount).allows(root.messageObject)) return false; // telegram-custom: media trust
+             return (DownloadController.getInstance(root.currentAccount).getCurrentDownloadMask() & DownloadController.AUTODOWNLOAD_TYPE_PHOTO) != 0;
+         }
+ 
+@@ -7434,6 +7435,7 @@ public class RichMessageLayout {
+ 
+         @Override
+         protected boolean computeAutoDownload() {
++            if (!TrustController.getInstance(root.currentAccount).allows(root.messageObject)) return false; // telegram-custom: media trust
+             if (document == null) return false;
+             return isVideo
+                 ? allowAutoplay() && DownloadController.getInstance(root.currentAccount).canDownloadMedia(DownloadController.AUTODOWNLOAD_TYPE_VIDEO, document.size)
+@@ -8416,6 +8418,7 @@ public class RichMessageLayout {
+         }
+ 
+         private boolean computeAutoDownload() {
++            if (!TrustController.getInstance(root.currentAccount).allows(root.messageObject)) return false; // telegram-custom: media trust
+             if (document != null) {
+                 return isVideo
+                     ? allowAutoplay() && DownloadController.getInstance(root.currentAccount).canDownloadMedia(DownloadController.AUTODOWNLOAD_TYPE_VIDEO, document.size)
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/TrustController.java b/TMessagesProj/src/main/java/org/telegram/messenger/TrustController.java
+new file mode 100644
+index 0000000..434d1e3
+--- /dev/null
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/TrustController.java
+@@ -0,0 +1,903 @@
++package org.telegram.messenger;
++
++import android.content.Context;
++import android.content.SharedPreferences;
++import android.os.Looper;
++import android.os.SystemClock;
++import android.util.LongSparseArray;
++import android.util.SparseBooleanArray;
++import android.view.View;
++import android.view.ViewParent;
++import android.widget.AbsListView;
++
++import androidx.recyclerview.widget.RecyclerView;
++
++import org.telegram.SQLite.SQLiteCursor;
++import org.telegram.SQLite.SQLiteDatabase;
++import org.telegram.SQLite.SQLitePreparedStatement;
++import org.telegram.tgnet.NativeByteBuffer;
++import org.telegram.tgnet.TLRPC;
++import org.telegram.ui.ActionBar.ActionBarMenuItem;
++import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
++import org.telegram.ui.ActionBar.BaseFragment;
++import org.telegram.ui.Cells.ChatActionCell;
++import org.telegram.ui.Cells.ChatMessageCell;
++import org.telegram.ui.Cells.DialogCell;
++import org.telegram.ui.Cells.FeedItemCell;
++import org.telegram.ui.ChatActivity;
++import org.telegram.ui.Components.BackupImageView;
++import org.telegram.ui.Components.BulletinFactory;
++import org.telegram.ui.Components.RecyclerListView;
++import org.telegram.ui.LaunchActivity;
++
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.Set;
++import java.util.TimeZone;
++
++// telegram-custom: media trust (docs/trust.md). Media from chats you do not
++// trust waits for a tap: no auto-download, only the embedded blurred
++// thumbnail, nothing autoplays, animated stickers stay still, no story
++// preload, calls relay-only. The rules are TrustRules (pure, unit-tested);
++// this class feeds them per account: hand marks (prefs), contacts, chat
++// flags and per-person active days (own table tc_activity in the account's
++// cache database). Everything stays on this device.
++public class TrustController extends BaseController {
++
++    public static final int MENU_ID = 9100; // chat menu item, ChatActivity
++
++    private static final String PREFS = "telegram_custom"; // CustomSettings' file
++    private static final long VERDICT_TTL_MS = 60 * 1000L;
++    private static final long REFRESH_EVERY_MS = 6 * 60 * 60 * 1000L;
++
++    private static volatile TrustRules.Settings settings;
++
++    private static final TrustController[] Instance = new TrustController[UserConfig.MAX_ACCOUNT_COUNT];
++
++    public static TrustController getInstance(int num) {
++        TrustController localInstance = Instance[num];
++        if (localInstance == null) {
++            synchronized (TrustController.class) {
++                localInstance = Instance[num];
++                if (localInstance == null) {
++                    Instance[num] = localInstance = new TrustController(num);
++                }
++            }
++        }
++        return localInstance;
++    }
++
++    // Snapshots, replaced whole (never mutated after publishing).
++    private volatile HashMap<Long, long[]> marks; // key -> {state, markedAt}; null until loaded
++    private volatile LongSparseArray<Integer> activeDays = new LongSparseArray<>(); // user id -> days in window
++    private volatile long refreshedAt = -REFRESH_EVERY_MS - 1;
++    private boolean refreshQueued; // storage queue only
++    private boolean refreshedOnce; // storage queue only
++    private LongSparseArray<SparseBooleanArray> logged = new LongSparseArray<>(); // storage queue only: uid -> days in tc_activity
++    private volatile long userId; // whose marks and activity the snapshots hold
++
++    private final LongSparseArray<Integer> verdicts = new LongSparseArray<>(); // guarded by itself
++    private long verdictsAt;
++    private final LongSparseArray<SparseBooleanArray> tapped = new LongSparseArray<>(); // guarded by itself
++    private final HashSet<Long> toasted = new HashSet<>(); // guarded by itself
++
++    public TrustController(int num) {
++        super(num);
++    }
++
++    // ---- settings (global, one set for all accounts) ----
++
++    private static SharedPreferences prefs() {
++        return ApplicationLoader.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
++    }
++
++    public static TrustRules.Settings settings() {
++        TrustRules.Settings s = settings;
++        if (s == null) {
++            final SharedPreferences p = prefs();
++            s = new TrustRules.Settings();
++            s.on = p.getBoolean("trust_on", s.on);
++            s.n = TrustRules.clamp(p.getInt("trust_n", s.n), 1, 30);
++            s.d = TrustRules.clamp(p.getInt("trust_d", s.d), 7, 365);
++            s.grace = TrustRules.clamp(p.getInt("trust_grace", s.grace), 0, 365);
++            s.admin = p.getBoolean("trust_admin", s.admin);
++            s.contacts = p.getBoolean("trust_contacts", s.contacts);
++            s.sender = p.getBoolean("trust_sender", s.sender);
++            s.tap = p.getBoolean("trust_tap", s.tap);
++            s.relay = p.getBoolean("trust_relay", s.relay);
++            settings = s;
++        }
++        return s;
++    }
++
++    public static void saveSettings(TrustRules.Settings s) {
++        prefs().edit()
++            .putBoolean("trust_on", s.on)
++            .putInt("trust_n", s.n)
++            .putInt("trust_d", s.d)
++            .putInt("trust_grace", s.grace)
++            .putBoolean("trust_admin", s.admin)
++            .putBoolean("trust_contacts", s.contacts)
++            .putBoolean("trust_sender", s.sender)
++            .putBoolean("trust_tap", s.tap)
++            .putBoolean("trust_relay", s.relay)
++            .apply();
++        settings = s;
++        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
++            final TrustController tc = Instance[a];
++            if (tc != null) {
++                tc.clearVerdicts();
++                tc.queueRefresh(0);
++            }
++        }
++    }
++
++    public static TrustRules.Settings copySettings() {
++        final TrustRules.Settings s = settings();
++        final TrustRules.Settings c = new TrustRules.Settings();
++        c.on = s.on;
++        c.n = s.n;
++        c.d = s.d;
++        c.grace = s.grace;
++        c.admin = s.admin;
++        c.contacts = s.contacts;
++        c.sender = s.sender;
++        c.tap = s.tap;
++        c.relay = s.relay;
++        return c;
++    }
++
++    public static String summary() {
++        final TrustRules.Settings s = settings();
++        return s.on ? "On · " + s.n + " days in " + s.d : "Off";
++    }
++
++    // Tap to load is the gate every media hook checks.
++    public static boolean gateActive() {
++        final TrustRules.Settings s = settings();
++        return s.on && s.tap;
++    }
++
++    // Direct-URL web documents (fetched from your own IP) never load while
++    // the model is on, in any chat (no chat context where they are built).
++    public static boolean blockNoProxy() {
++        return settings().on;
++    }
++
++    // ---- marks (per account, keyed by the account's user id) ----
++
++    private String marksKey() {
++        return "trust_marks_" + getUserConfig().getClientUserId();
++    }
++
++    private HashMap<Long, long[]> marks() {
++        HashMap<Long, long[]> m = marks;
++        if (m == null) {
++            m = new HashMap<>();
++            for (String entry : prefs().getStringSet(marksKey(), Collections.emptySet())) {
++                final String[] parts = entry.split(":");
++                if (parts.length != 3) {
++                    continue; // kept as is in prefs: setMark only rewrites its own key
++                }
++                try {
++                    m.put(Long.parseLong(parts[0]), new long[]{Long.parseLong(parts[1]), Long.parseLong(parts[2])});
++                } catch (NumberFormatException ignore) {
++                }
++            }
++            marks = m;
++        }
++        return m;
++    }
++
++    // Secret chats take the peer user's trust.
++    private long trustKey(long dialogId) {
++        if (DialogObject.isEncryptedDialog(dialogId)) {
++            final TLRPC.EncryptedChat chat = getMessagesController().getEncryptedChat(DialogObject.getEncryptedChatId(dialogId));
++            return chat != null ? chat.user_id : 0;
++        }
++        return dialogId;
++    }
++
++    public void setMark(long dialogId, int state) {
++        final long key = trustKey(dialogId);
++        if (key == 0) {
++            return;
++        }
++        final long now = System.currentTimeMillis() / 1000;
++        final String prefix = key + ":";
++        final Set<String> next = new HashSet<>();
++        for (String entry : prefs().getStringSet(marksKey(), Collections.emptySet())) {
++            if (!entry.startsWith(prefix)) {
++                next.add(entry); // other marks, unparseable ones included, survive
++            }
++        }
++        final HashMap<Long, long[]> m = new HashMap<>(marks());
++        if (state == TrustRules.MARK_NONE) {
++            m.remove(key);
++        } else {
++            next.add(key + ":" + state + ":" + now);
++            m.put(key, new long[]{state, now});
++        }
++        prefs().edit().putStringSet(marksKey(), next).apply();
++        marks = m;
++        clearVerdicts();
++        AndroidUtilities.runOnUIThread(() -> rebindOpenChat(dialogId));
++    }
++
++    // ---- verdicts ----
++
++    private void clearVerdicts() {
++        synchronized (verdicts) {
++            verdicts.clear();
++            verdictsAt = SystemClock.elapsedRealtime();
++        }
++    }
++
++    public int verdict(long dialogId) {
++        final TrustRules.Settings s = settings();
++        if (!s.on) {
++            return TrustRules.WHY_OFF;
++        }
++        final long now = SystemClock.elapsedRealtime();
++        final long self = getUserConfig().getClientUserId();
++        if (self != userId) {
++            // first use, or another login in this account slot
++            userId = self;
++            marks = null;
++            activeDays = new LongSparseArray<>();
++            synchronized (toasted) {
++                toasted.clear();
++            }
++            clearVerdicts();
++            refreshedAt = now;
++            queueRefresh(0);
++        } else if (now - refreshedAt > REFRESH_EVERY_MS) {
++            refreshedAt = now;
++            queueRefresh(0);
++        }
++        final long key = trustKey(dialogId);
++        if (key == 0) {
++            return TrustRules.WHY_UNTRUSTED;
++        }
++        synchronized (verdicts) {
++            if (now - verdictsAt > VERDICT_TTL_MS) {
++                verdicts.clear();
++                verdictsAt = now;
++            }
++            final Integer cached = verdicts.get(key);
++            if (cached != null) {
++                return cached;
++            }
++        }
++        final int why = compute(key, s);
++        // A marked user not loaded yet would be judged as a person (a bot
++        // mark never decays): do not cache that guess.
++        if (key > 0 && getMessagesController().getUser(key) == null && marks().containsKey(key)) {
++            return why;
++        }
++        synchronized (verdicts) {
++            verdicts.put(key, why);
++        }
++        return why;
++    }
++
++    private int compute(long key, TrustRules.Settings s) {
++        int kind;
++        boolean creatorOrAdmin = false;
++        boolean contact = false;
++        if (key > 0) {
++            final TLRPC.User user = getMessagesController().getUser(key);
++            if (key == getUserConfig().getClientUserId()) {
++                kind = TrustRules.KIND_SELF;
++            } else if (key == TrustRules.SERVICE_USER_ID) {
++                kind = TrustRules.KIND_SERVICE;
++            } else if (user != null && user.bot) {
++                kind = TrustRules.KIND_BOT;
++            } else {
++                kind = TrustRules.KIND_PERSON;
++                contact = user != null && user.contact || getContactsController().contactsDict.containsKey(key);
++            }
++        } else {
++            final TLRPC.Chat chat = getMessagesController().getChat(-key);
++            final boolean broadcast = chat != null && ChatObject.isChannelAndNotMegaGroup(chat);
++            kind = broadcast ? TrustRules.KIND_CHANNEL : TrustRules.KIND_GROUP;
++            creatorOrAdmin = chat != null && (chat.creator || broadcast && ChatObject.hasAdminRights(chat));
++        }
++        final long[] mark = marks().get(key);
++        final Integer days = activeDays.get(key);
++        return TrustRules.decide(kind, creatorOrAdmin, contact,
++            mark == null ? TrustRules.MARK_NONE : (int) mark[0], mark == null ? 0 : mark[1],
++            days == null ? 0 : days, System.currentTimeMillis() / 1000, s);
++    }
++
++    public boolean isTrusted(long dialogId) {
++        return TrustRules.isTrusted(verdict(dialogId));
++    }
++
++    // A dialog-level check for callers that have no message (story preload,
++    // the chat list's thumbnail size).
++    public boolean allowsDialog(long dialogId) {
++        return !gateActive() || isTrusted(dialogId);
++    }
++
++    public boolean callP2PAllowed(TLRPC.User user) {
++        final TrustRules.Settings s = settings();
++        if (!s.on || !s.relay) {
++            return true;
++        }
++        return user != null && isTrusted(user.id);
++    }
++
++    public static boolean callP2P(int account, TLRPC.User user) {
++        return account < 0 || getInstance(account).callP2PAllowed(user);
++    }
++
++    public boolean allows(MessageObject messageObject) {
++        if (messageObject == null || messageObject.messageOwner == null || !gateActive()) {
++            return true;
++        }
++        return allows(messageObject.messageOwner);
++    }
++
++    public boolean allows(TLRPC.Message message) {
++        if (message == null || !gateActive()) {
++            return true;
++        }
++        final long dialogId = MessageObject.getDialogId(message);
++        if (isTapped(dialogId, message.id)) {
++            return true;
++        }
++        final TrustRules.Settings s = settings();
++        final int why = verdict(dialogId);
++        int senderWhy = -1;
++        if (s.sender && !TrustRules.isTrusted(why) && why != TrustRules.WHY_NEVER && dialogId < 0) {
++            final long from = MessageObject.getFromChatId(message);
++            if (from > 0 && kindIsGroup(dialogId)) {
++                senderWhy = verdict(from);
++            }
++        }
++        final boolean own = message.out && message.fwd_from == null;
++        if (TrustRules.allowsMessage(why, own, senderWhy, s)) {
++            return true;
++        }
++        maybeToast(dialogId, why);
++        return false;
++    }
++
++    private boolean kindIsGroup(long dialogId) {
++        final TLRPC.Chat chat = getMessagesController().getChat(-dialogId);
++        return chat != null && !ChatObject.isChannelAndNotMegaGroup(chat);
++    }
++
++    // ---- taps (this session) ----
++
++    private boolean isTapped(long dialogId, int id) {
++        synchronized (tapped) {
++            final SparseBooleanArray ids = tapped.get(dialogId);
++            return ids != null && ids.get(id);
++        }
++    }
++
++    private void addTapped(long dialogId, int id) {
++        synchronized (tapped) {
++            SparseBooleanArray ids = tapped.get(dialogId);
++            if (ids == null) {
++                tapped.put(dialogId, ids = new SparseBooleanArray());
++            }
++            ids.put(id, true);
++        }
++    }
++
++    // First tap on a waiting message in a chat cell (didPressButton and
++    // didClickedImage): true when it newly unlocks something you see (the
++    // cell then rebinds instead of running the tap). Voice and music taps,
++    // and messages with no picture (locations, contacts, polls), run as stock.
++    public static boolean noteTapped(MessageObject messageObject) {
++        if (messageObject == null || messageObject.messageOwner == null || !gateActive()) {
++            return false;
++        }
++        final TrustController tc = getInstance(messageObject.currentAccount);
++        if (tc.allows(messageObject.messageOwner)) {
++            return false;
++        }
++        tc.addTapped(messageObject.getDialogId(), messageObject.getId());
++        if (messageObject.isVoice() || messageObject.isMusic()) {
++            return false;
++        }
++        final TLRPC.MessageMedia media = MessageObject.getMedia(messageObject.messageOwner);
++        return messageObject.getDocument() != null || MessageObject.isPhoto(messageObject.messageOwner)
++            || media instanceof TLRPC.TL_messageMediaWebPage || media instanceof TLRPC.TL_messageMediaStory;
++    }
++
++    // A message allowed now, for callers outside the cells (notifications,
++    // the voice playlist): taps included, no toast off the UI thread.
++    public static boolean allowsMessage(MessageObject messageObject) {
++        return messageObject == null || getInstance(messageObject.currentAccount).allows(messageObject);
++    }
++
++    // Voice playlist: drop waiting messages, so playback does not advance
++    // into (and preload) a stranger's next voice note.
++    public static void trimPlaylist(ArrayList<MessageObject> playlist) {
++        if (playlist == null || !gateActive()) {
++            return;
++        }
++        for (int a = playlist.size() - 1; a >= 1; a--) { // index 0 is the one you started
++            if (!allowsMessage(playlist.get(a))) {
++                playlist.remove(a);
++            }
++        }
++    }
++
++    // ---- image gate G (ImageReceiver.setImage) ----
++
++    // Returns null to pass everything through (no allocation), otherwise the
++    // new {media, image, thumb} locations.
++    // parentObject is a MessageObject, or a StoryItem: a forwarded story's
++    // preview in a chat cell (StoriesUtilities.setImage), judged by the
++    // cell's message.
++    public static ImageLocation[] filter(ImageReceiver receiver, Object parentObject, ImageLocation media, ImageLocation image, ImageLocation thumb) {
++        final View parent = receiver.getParentView();
++        final MessageObject messageObject;
++        if (parentObject instanceof MessageObject) {
++            if (!(parent instanceof ChatMessageCell || parent instanceof DialogCell || parent instanceof BackupImageView && (isChatBar(parent) || isNewsPost(parent)))) {
++                return null; // viewers, shared media, anything you opened yourself
++            }
++            messageObject = (MessageObject) parentObject;
++        } else if (parent instanceof ChatMessageCell) {
++            messageObject = ((ChatMessageCell) parent).getMessageObject();
++        } else if (parent instanceof ChatActionCell) {
++            messageObject = ((ChatActionCell) parent).getMessageObject(); // story mention
++        } else {
++            return null; // the story viewer and story lists
++        }
++        if (messageObject == null || messageObject.messageOwner == null) {
++            return null;
++        }
++        final TrustController tc = getInstance(messageObject.currentAccount);
++        if (receiver.isForceLoding()) {
++            if (!tc.allows(messageObject.messageOwner)) {
++                tc.addTapped(messageObject.getDialogId(), messageObject.getId());
++            }
++            return null;
++        }
++        if (tc.allows(messageObject.messageOwner)) {
++            return null;
++        }
++        if (messageObject.isDice() || messageObject.isAnimatedEmoji() || messageObject.isAnimatedEmojiStickers()) {
++            return null; // official dice and emoji packs: the result is the animation
++        }
++        final TLRPC.Document document = messageObject.getDocument();
++        if (document != null && (MessageObject.isStickerDocument(document) || MessageObject.isAnimatedStickerDocument(document, true))) {
++            if (!MessageObject.isAnimatedStickerDocument(document, true) && !MessageObject.isVideoStickerDocument(document)) {
++                return null; // static sticker
++            }
++            if (media == null && image == null) {
++                return null;
++            }
++            return new ImageLocation[]{null, null, thumb}; // still picture: thumb and outline
++        }
++        final ImageLocation m = isLocal(media, messageObject) ? media : null;
++        final ImageLocation i = isLocal(image, messageObject) ? image : null;
++        final ImageLocation t = isLocal(thumb, messageObject) ? thumb : null;
++        if (m == media && i == image && t == thumb) {
++            return null;
++        }
++        return new ImageLocation[]{m, i, t};
++    }
++
++    // The News feed (13.4) shows posts of channels you may not follow, and
++    // plays their videos on its own.
++    private static boolean isNewsPost(View view) {
++        for (ViewParent p = view.getParent(); p != null; p = p.getParent()) {
++            if (p instanceof FeedItemCell) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    // Otherwise a BackupImageView counts only as the open chat's pinned-message
++    // or composer reply bar: not inside a list (shared files, downloads, the
++    // legacy media grid) and with a chat on top.
++    private static boolean isChatBar(View view) {
++        if (!(LaunchActivity.getSafeLastFragment() instanceof ChatActivity)) {
++            return false;
++        }
++        for (ViewParent p = view.getParent(); p != null; p = p.getParent()) {
++            if (p instanceof RecyclerView || p instanceof AbsListView) {
++                return false;
++            }
++        }
++        return true;
++    }
++
++    private static boolean isLocal(ImageLocation location, MessageObject messageObject) {
++        if (location == null) {
++            return true;
++        } else if (location.photoSize instanceof TLRPC.TL_photoStrippedSize || location.photoSize instanceof TLRPC.TL_photoPathSize) {
++            return true; // bytes inside the message
++        } else if (location.path != null) {
++            // a local file, not a direct URL, and not a cached video to autoplay
++            return !location.path.startsWith("http") && location.imageType != FileLoader.IMAGE_TYPE_ANIMATION;
++        } else if (location.webFile != null) {
++            return !location.webFile.noproxy; // fetched by Telegram (static maps)
++        } else if (location.secureDocument != null) {
++            return true;
++        }
++        // A cached photo shows; GIF, video and document locations stay off
++        // even when cached, so nothing autoplays.
++        return location.document == null && location.photo != null && messageObject.mediaExists && MessageObject.isPhoto(messageObject.messageOwner);
++    }
++
++    // ---- toast, menu, rebind ----
++
++    private void maybeToast(long dialogId, int why) {
++        if (why == TrustRules.WHY_NEVER || Looper.myLooper() != Looper.getMainLooper()) {
++            return;
++        }
++        synchronized (toasted) {
++            if (toasted.contains(dialogId)) {
++                return;
++            }
++        }
++        final BaseFragment fragment = LaunchActivity.getSafeLastFragment();
++        if (!(fragment instanceof ChatActivity) || fragment.getCurrentAccount() != currentAccount || ((ChatActivity) fragment).getDialogId() != dialogId) {
++            return;
++        }
++        synchronized (toasted) {
++            toasted.add(dialogId);
++        }
++        AndroidUtilities.runOnUIThread(() -> {
++            if (LaunchActivity.getSafeLastFragment() != fragment) {
++                return;
++            }
++            BulletinFactory.of(fragment).createSimpleBulletin(R.raw.info, "Media here waits for a tap", "Trust this chat", () -> setMark(dialogId, TrustRules.MARK_TRUSTED)).show();
++        });
++    }
++
++    // After a mark change (or a refresh, dialogId 0: any chat of this
++    // account): rebind the open chat's cells so the gates re-run.
++    private void rebindOpenChat(long dialogId) {
++        final BaseFragment fragment = LaunchActivity.getSafeLastFragment();
++        if (!(fragment instanceof ChatActivity) || fragment.getCurrentAccount() != currentAccount) {
++            return;
++        }
++        if (dialogId != 0 && trustKey(((ChatActivity) fragment).getDialogId()) != trustKey(dialogId)) {
++            return;
++        }
++        final RecyclerListView listView = ((ChatActivity) fragment).getChatListView();
++        if (listView == null || listView.getAdapter() == null) {
++            return;
++        }
++        for (int a = 0, n = listView.getChildCount(); a < n; a++) {
++            final View child = listView.getChildAt(a);
++            if (child instanceof ChatMessageCell && ((ChatMessageCell) child).getMessageObject() != null) {
++                ((ChatMessageCell) child).getMessageObject().forceUpdate = true;
++            }
++        }
++        listView.getAdapter().notifyDataSetChanged();
++    }
++
++    public boolean menuShown(long dialogId) {
++        final int why = verdict(dialogId);
++        return why != TrustRules.WHY_OFF && why != TrustRules.WHY_OWN;
++    }
++
++    // Same state-first labels as desktop.
++    public String menuText(long dialogId) {
++        switch (verdict(dialogId)) {
++            case TrustRules.WHY_NEVER: return "Never trusted · Clear";
++            case TrustRules.WHY_HAND:
++            case TrustRules.WHY_GRACE:
++            case TrustRules.WHY_ACTIVE: return "Trusted (you) · Untrust";
++            case TrustRules.WHY_ADMIN: return "Trusted (admin) · Never trust";
++            case TrustRules.WHY_ACTIVE_CONTACT: return "Trusted (active contact) · Never trust";
++            case TrustRules.WHY_DORMANT: return "Dormant (you) · Trust again";
++            case TrustRules.WHY_OFF:
++            case TrustRules.WHY_OWN: return "Media trust";
++            default: return "Untrusted · Trust this chat";
++        }
++    }
++
++    public void menuClicked(long dialogId) {
++        switch (verdict(dialogId)) {
++            case TrustRules.WHY_NEVER:
++            case TrustRules.WHY_HAND:
++            case TrustRules.WHY_GRACE:
++            case TrustRules.WHY_ACTIVE: setMark(dialogId, TrustRules.MARK_NONE); break;
++            case TrustRules.WHY_ADMIN:
++            case TrustRules.WHY_ACTIVE_CONTACT: setMark(dialogId, TrustRules.MARK_NEVER); break;
++            case TrustRules.WHY_OFF:
++            case TrustRules.WHY_OWN: break;
++            default: setMark(dialogId, TrustRules.MARK_TRUSTED); break;
++        }
++    }
++
++    // Called as the chat's ⋮ menu opens: label and visibility follow the
++    // current verdict (a toast or another device-side change may have moved it).
++    public void updateMenuItem(ActionBarMenuItem headerItem, long dialogId) {
++        if (headerItem == null) {
++            return;
++        }
++        final View view = headerItem.getSubItem(MENU_ID);
++        if (view instanceof ActionBarMenuSubItem) {
++            final boolean shown = menuShown(dialogId);
++            view.setVisibility(shown ? View.VISIBLE : View.GONE);
++            if (shown) {
++                ((ActionBarMenuSubItem) view).setText(menuText(dialogId));
++            }
++        }
++    }
++
++    // ---- activity log (storage queue) ----
++
++    private static int offset(long unixtime) {
++        return TimeZone.getDefault().getOffset(unixtime * 1000L) / 1000;
++    }
++
++    private static int today() {
++        final long now = System.currentTimeMillis() / 1000;
++        return TrustRules.day(now, offset(now));
++    }
++
++    // The private-chat peer of an incoming regular message, or 0.
++    private static long incomingPeer(TLRPC.Message message, long selfId) {
++        if (message == null || message.out || message.action != null || message.peer_id == null) {
++            return 0;
++        }
++        long dialogId = message.dialog_id;
++        if (dialogId == 0) {
++            if (message.peer_id.chat_id != 0 || message.peer_id.channel_id != 0) {
++                return 0;
++            }
++            dialogId = message.from_id == null || message.guestchat_via_from != null ? message.peer_id.user_id : message.from_id.user_id;
++        }
++        return DialogObject.isUserDialog(dialogId) && dialogId != selfId ? dialogId : 0;
++    }
++
++    private static final String CREATE = "CREATE TABLE IF NOT EXISTS tc_activity(uid INTEGER, day INTEGER, PRIMARY KEY(uid, day))";
++
++    // Top of MessagesStorage.putMessagesInternal (realtime) and of
++    // putMessages(messages_Messages, ...) (history pages), storage queue.
++    public void noteIncoming(ArrayList<TLRPC.Message> messages, int mode) {
++        if (messages == null || messages.isEmpty() || mode != 0) {
++            return;
++        }
++        SQLitePreparedStatement state = null;
++        try {
++            final SQLiteDatabase database = getMessagesStorage().getDatabase();
++            if (database == null) {
++                return;
++            }
++            final long selfId = getUserConfig().getClientUserId();
++            final int today = today();
++            boolean changed = false;
++            for (int a = 0; a < messages.size(); a++) {
++                final TLRPC.Message message = messages.get(a);
++                final long uid = incomingPeer(message, selfId);
++                if (uid == 0) {
++                    continue;
++                }
++                final int day = TrustRules.day(message.date, offset(message.date));
++                if (day < today - TrustRules.KEEP_DAYS || day > today + 1) {
++                    continue;
++                }
++                SparseBooleanArray days = logged.get(uid);
++                if (days != null && days.get(day)) {
++                    continue; // this person already has this day
++                }
++                if (state == null) {
++                    database.executeFast(CREATE).stepThis().dispose();
++                    state = database.executeFast("INSERT OR IGNORE INTO tc_activity VALUES(?, ?)");
++                }
++                state.requery();
++                state.bindLong(1, uid);
++                state.bindInteger(2, day);
++                state.step();
++                if (days == null) {
++                    logged.put(uid, days = new SparseBooleanArray());
++                }
++                days.put(day, true);
++                changed = true;
++            }
++            if (changed) {
++                queueRefresh(2000);
++            }
++        } catch (Exception e) {
++            FileLog.e(e);
++        } finally {
++            if (state != null) {
++                state.dispose();
++            }
++        }
++    }
++
++    private void queueRefresh(long delay) {
++        getMessagesStorage().getStorageQueue().postRunnable(() -> {
++            if (refreshQueued) {
++                return;
++            }
++            refreshQueued = true;
++            getMessagesStorage().getStorageQueue().postRunnable(() -> {
++                refreshQueued = false;
++                refresh();
++            }, delay);
++        });
++    }
++
++    // Storage queue: prune, backfill once, read the active-day counts.
++    private void refresh() {
++        SQLiteCursor cursor = null;
++        try {
++            final SQLiteDatabase database = getMessagesStorage().getDatabase();
++            if (database == null) {
++                return;
++            }
++            final int today = today();
++            database.executeFast(CREATE).stepThis().dispose();
++            database.executeFast(CREATE_META).stepThis().dispose();
++            if (!backfillRunning && backfillFrom(database) != BACKFILL_DONE) {
++                backfillRunning = true;
++                getMessagesStorage().getStorageQueue().postRunnable(this::backfillStep);
++            }
++            database.executeFast("DELETE FROM tc_activity WHERE day < " + (today - TrustRules.KEEP_DAYS)).stepThis().dispose();
++            // Active days inside the window (today and the d - 1 days before).
++            final int first = today - settings().d + 1;
++            final LongSparseArray<SparseBooleanArray> all = new LongSparseArray<>();
++            final LongSparseArray<Integer> next = new LongSparseArray<>();
++            cursor = database.queryFinalized("SELECT uid, day FROM tc_activity");
++            while (cursor.next()) {
++                final long uid = cursor.longValue(0);
++                final int day = cursor.intValue(1);
++                SparseBooleanArray days = all.get(uid);
++                if (days == null) {
++                    all.put(uid, days = new SparseBooleanArray());
++                }
++                days.put(day, true);
++                if (day >= first) {
++                    final Integer count = next.get(uid);
++                    next.put(uid, count == null ? 1 : count + 1);
++                }
++            }
++            cursor.dispose();
++            cursor = null;
++            logged = all;
++            activeDays = next;
++            clearVerdicts();
++            if (!refreshedOnce) {
++                refreshedOnce = true;
++                AndroidUtilities.runOnUIThread(() -> rebindOpenChat(0)); // cells bound before the counts were in
++            }
++        } catch (Exception e) {
++            FileLog.e(e);
++        } finally {
++            if (cursor != null) {
++                cursor.dispose();
++            }
++        }
++    }
++
++    // Backfill progress lives in its own row (tc_meta 'backfill'): the last
++    // messages_v2 rowid done, or BACKFILL_DONE. Not the table's existence: the
++    // live feed may create tc_activity first. The account database goes away
++    // on logout, so a new login backfills again.
++    private static final String CREATE_META = "CREATE TABLE IF NOT EXISTS tc_meta(k TEXT PRIMARY KEY, v INTEGER)";
++    private static final long BACKFILL_DONE = -1;
++    private static final int BACKFILL_CHUNK = 2000;
++    private boolean backfillRunning; // storage queue only
++    private LongSparseArray<SparseBooleanArray> backfillSeen; // storage queue only
++
++    private static long backfillFrom(SQLiteDatabase database) throws Exception {
++        SQLiteCursor cursor = null;
++        try {
++            cursor = database.queryFinalized("SELECT v FROM tc_meta WHERE k = 'backfill'");
++            return cursor.next() ? cursor.longValue(0) : 0;
++        } finally {
++            if (cursor != null) {
++                cursor.dispose();
++            }
++        }
++    }
++
++    // Count what is still cached, with the live feed's rules: one chunk of
++    // messages_v2 rows per storage-queue turn, in one transaction, with an
++    // in-memory (uid, day) dedupe, so chat loads and sends interleave.
++    private void backfillStep() {
++        SQLiteCursor cursor = null;
++        SQLitePreparedStatement state = null;
++        SQLiteDatabase database = null;
++        boolean transaction = false;
++        boolean more = false;
++        boolean failed = false;
++        try {
++            database = getMessagesStorage().getDatabase();
++            if (database == null) {
++                backfillRunning = false;
++                return;
++            }
++            final long from = backfillFrom(database);
++            if (from == BACKFILL_DONE) {
++                backfillRunning = false;
++                return;
++            }
++            if (backfillSeen == null) {
++                backfillSeen = new LongSparseArray<>();
++            }
++            final long selfId = getUserConfig().getClientUserId();
++            final int today = today();
++            final long since = System.currentTimeMillis() / 1000 - TrustRules.KEEP_DAYS * 86400L;
++            database.beginTransaction();
++            transaction = true;
++            state = database.executeFast("INSERT OR IGNORE INTO tc_activity VALUES(?, ?)");
++            cursor = database.queryFinalized("SELECT rowid, uid, date, out, data FROM messages_v2 WHERE rowid > " + from + " ORDER BY rowid LIMIT " + BACKFILL_CHUNK);
++            long last = from;
++            int rows = 0;
++            while (cursor.next()) {
++                rows++;
++                last = cursor.longValue(0);
++                final long uid = cursor.longValue(1);
++                final int date = cursor.intValue(2);
++                if (cursor.intValue(3) != 0 || date < since || !DialogObject.isUserDialog(uid) || uid == selfId) {
++                    continue;
++                }
++                final int day = TrustRules.day(date, offset(date));
++                if (day < today - TrustRules.KEEP_DAYS || day > today + 1) {
++                    continue;
++                }
++                SparseBooleanArray days = backfillSeen.get(uid);
++                if (days != null && days.get(day)) {
++                    continue;
++                }
++                final NativeByteBuffer data = cursor.byteBufferValue(4);
++                if (data == null) {
++                    continue;
++                }
++                final TLRPC.Message message = TLRPC.Message.TLdeserialize(data, data.readInt32(false), false);
++                data.reuse();
++                if (message == null || message.action != null || message.out) {
++                    continue;
++                }
++                state.requery();
++                state.bindLong(1, uid);
++                state.bindInteger(2, day);
++                state.step();
++                if (days == null) {
++                    backfillSeen.put(uid, days = new SparseBooleanArray());
++                }
++                days.put(day, true);
++            }
++            cursor.dispose();
++            cursor = null;
++            more = rows == BACKFILL_CHUNK;
++            final SQLitePreparedStatement meta = database.executeFast("REPLACE INTO tc_meta VALUES('backfill', ?)");
++            meta.requery();
++            meta.bindLong(1, more ? last : BACKFILL_DONE);
++            meta.step();
++            meta.dispose();
++        } catch (Exception e) {
++            FileLog.e(e);
++            failed = true; // retried by the next 6-hourly refresh, not in a loop
++        } finally {
++            if (cursor != null) {
++                cursor.dispose();
++            }
++            if (state != null) {
++                state.dispose();
++            }
++            if (transaction) {
++                database.commitTransaction();
++            }
++        }
++        if (more && !failed) {
++            getMessagesStorage().getStorageQueue().postRunnable(this::backfillStep);
++        } else {
++            backfillRunning = false;
++            backfillSeen = null;
++            if (!failed) {
++                queueRefresh(0);
++            }
++        }
++    }
++}
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/TrustRules.java b/TMessagesProj/src/main/java/org/telegram/messenger/TrustRules.java
+new file mode 100644
+index 0000000..090ef52
+--- /dev/null
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/TrustRules.java
+@@ -0,0 +1,123 @@
++package org.telegram.messenger;
++
++// telegram-custom: the media trust rule table (docs/trust.md section 1), pure
++// Java with no Android or app imports, so CI can unit-test it with plain javac
++// (android/tests/TrustRulesTest.java). Mirrors desktop's custom_trust_rules.h.
++public final class TrustRules {
++
++    private TrustRules() {
++    }
++
++    // Dialog kind.
++    public static final int KIND_SELF = 0; // Saved Messages
++    public static final int KIND_SERVICE = 1; // the Telegram service account, 777000 exactly
++    public static final int KIND_PERSON = 2;
++    public static final int KIND_BOT = 3;
++    public static final int KIND_GROUP = 4; // basic groups and supergroups
++    public static final int KIND_CHANNEL = 5; // broadcast channels
++
++    // Hand mark, as stored.
++    public static final int MARK_NONE = 0;
++    public static final int MARK_TRUSTED = 1;
++    public static final int MARK_NEVER = 2;
++
++    // Verdict for a dialog.
++    public static final int WHY_OFF = 0; // trust model off: stock everywhere
++    public static final int WHY_NEVER = 1; // rule 1
++    public static final int WHY_OWN = 2; // rule 2: Saved Messages, service account
++    public static final int WHY_HAND = 3; // rule 3: group, channel or bot marked by hand
++    public static final int WHY_ADMIN = 4; // rule 4: group you created, channel you created or admin
++    public static final int WHY_GRACE = 5; // rule 5: person marked less than `grace` days ago
++    public static final int WHY_ACTIVE = 6; // rule 6: marked person with enough active days
++    public static final int WHY_ACTIVE_CONTACT = 7; // rule 7
++    public static final int WHY_DORMANT = 8; // marked person below the threshold
++    public static final int WHY_UNTRUSTED = 9; // rule 9
++
++    public static final long SERVICE_USER_ID = 777000;
++    public static final int KEEP_DAYS = 365;
++
++    public static final class Settings {
++        public boolean on = true;
++        public int n = 3; // active days needed (1-30)
++        public int d = 90; // window, days (7-365)
++        public int grace = 90; // days a fresh hand mark trusts on its own (0-365)
++        public boolean admin = true; // rule 4
++        public boolean contacts = true; // rule 7
++        public boolean sender = false; // rule 8
++        public boolean tap = true; // untrusted chats: tap to load
++        public boolean relay = true; // untrusted calls: relay only
++    }
++
++    public static int clamp(int value, int min, int max) {
++        return Math.max(min, Math.min(max, value));
++    }
++
++    public static boolean isTrusted(int why) {
++        switch (why) {
++            case WHY_OFF:
++            case WHY_OWN:
++            case WHY_HAND:
++            case WHY_ADMIN:
++            case WHY_GRACE:
++            case WHY_ACTIVE:
++            case WHY_ACTIVE_CONTACT:
++                return true;
++            default:
++                return false;
++        }
++    }
++
++    // A person whose own trust widens their messages in a group (rule 8).
++    public static boolean isTrustedSender(int why) {
++        return why == WHY_GRACE || why == WHY_ACTIVE || why == WHY_ACTIVE_CONTACT;
++    }
++
++    // Rules 0-7 and 9, first match wins. Rule 2's own-message clause and rule
++    // 8 are per message: allowsMessage() below.
++    public static int decide(int kind, boolean creatorOrAdmin, boolean contact, int mark, long markedAt, int activeDays, long now, Settings s) {
++        final boolean person = kind == KIND_PERSON;
++        final boolean chat = kind == KIND_GROUP || kind == KIND_CHANNEL;
++        if (!s.on) {
++            return WHY_OFF;
++        } else if (mark == MARK_NEVER) {
++            return WHY_NEVER;
++        } else if (kind == KIND_SELF || kind == KIND_SERVICE) {
++            return WHY_OWN;
++        } else if (!person && mark == MARK_TRUSTED) {
++            return WHY_HAND;
++        } else if (chat && s.admin && creatorOrAdmin) {
++            return WHY_ADMIN;
++        } else if (person && mark == MARK_TRUSTED) {
++            if (now - markedAt < (long) s.grace * 86400L) {
++                return WHY_GRACE;
++            } else if (activeDays >= s.n) {
++                return WHY_ACTIVE;
++            }
++        }
++        if (person && s.contacts && contact && activeDays >= s.n) {
++            return WHY_ACTIVE_CONTACT;
++        } else if (person && mark == MARK_TRUSTED) {
++            return WHY_DORMANT;
++        }
++        return WHY_UNTRUSTED;
++    }
++
++    // One message: `chatWhy` is the dialog's verdict, `ownOriginal` is a
++    // message you sent that is not a forward, `senderWhy` the sender's own
++    // verdict when rule 8 applies (a person in a group; -1 otherwise).
++    // "Never" beats both the own-message clause and rule 8.
++    public static boolean allowsMessage(int chatWhy, boolean ownOriginal, int senderWhy, Settings s) {
++        if (chatWhy == WHY_NEVER) {
++            return false;
++        } else if (ownOriginal || isTrusted(chatWhy)) {
++            return true;
++        }
++        return s.sender && isTrustedSender(senderWhy);
++    }
++
++    // Local calendar day of a unixtime, given the zone offset at that time.
++    public static int day(long unixtime, int offsetSeconds) {
++        final long v = unixtime + offsetSeconds;
++        return (int) (v >= 0 ? v / 86400L : (v - 86399L) / 86400L);
++    }
++}
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/voip/VoIPService.java b/TMessagesProj/src/main/java/org/telegram/messenger/voip/VoIPService.java
+index 82ee75b..8300e30 100755
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/voip/VoIPService.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/voip/VoIPService.java
+@@ -1167,7 +1167,7 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
+ 				reqCall.user_id = MessagesController.getInstance(currentAccount).getInputUser(user);
+ 				reqCall.protocol = new TL_phone.TL_phoneCallProtocol();
+ 				reqCall.video = videoCall;
+-				reqCall.protocol.udp_p2p = true;
++				reqCall.protocol.udp_p2p = org.telegram.messenger.TrustController.callP2P(currentAccount, user); // telegram-custom: media trust
+ 				reqCall.protocol.udp_reflector = true;
+ 				reqCall.protocol.min_layer = CALL_MIN_LAYER;
+ 				reqCall.protocol.max_layer = Instance.getConnectionMaxLayer();
+@@ -2230,7 +2230,8 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
+ 		req.protocol = new TL_phone.TL_phoneCallProtocol();
+ 		req.protocol.max_layer = Instance.getConnectionMaxLayer();
+ 		req.protocol.min_layer = CALL_MIN_LAYER;
+-		req.protocol.udp_p2p = req.protocol.udp_reflector = true;
++		req.protocol.udp_reflector = true;
++		req.protocol.udp_p2p = org.telegram.messenger.TrustController.callP2P(currentAccount, user); // telegram-custom: media trust
+ 		Collections.addAll(req.protocol.library_versions, NativeInstance.getAllVersions());
+ 		ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+ 			if (error != null) {
+@@ -3718,7 +3719,7 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
+ 			final boolean enableNs = !(sysNsAvailable && serverConfig.useSystemNs);
+ 			final String logFilePath = BuildVars.DEBUG_VERSION ? VoIPHelper.getLogFilePath("voip" + privateCall.id) : VoIPHelper.getLogFilePath("" + privateCall.id, false);
+ 			final String statsLogFilePath = VoIPHelper.getLogFilePath("" + privateCall.id, true);
+-			final Instance.Config config = new Instance.Config(initializationTimeout, receiveTimeout, voipDataSaving, privateCall.p2p_allowed, enableAec, enableNs, true, false, serverConfig.enableStunMarking, logFilePath, statsLogFilePath, privateCall.protocol.max_layer, privateCall.custom_parameters == null ? "" : privateCall.custom_parameters.data);
++			final Instance.Config config = new Instance.Config(initializationTimeout, receiveTimeout, voipDataSaving, privateCall.p2p_allowed && org.telegram.messenger.TrustController.callP2P(currentAccount, user), enableAec, enableNs, true, false, serverConfig.enableStunMarking, logFilePath, statsLogFilePath, privateCall.protocol.max_layer, privateCall.custom_parameters == null ? "" : privateCall.custom_parameters.data); // telegram-custom: media trust
+ 			lastLogFilePath = logFilePath;
+ 
+ 			// persistent state
+@@ -4658,7 +4659,8 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
+ 				req1.peer.id = privateCall.id;
+ 				req1.peer.access_hash = privateCall.access_hash;
+ 				req1.protocol = new TL_phone.TL_phoneCallProtocol();
+-				req1.protocol.udp_p2p = req1.protocol.udp_reflector = true;
++				req1.protocol.udp_reflector = true;
++				req1.protocol.udp_p2p = org.telegram.messenger.TrustController.callP2P(currentAccount, user); // telegram-custom: media trust
+ 				req1.protocol.min_layer = CALL_MIN_LAYER;
+ 				req1.protocol.max_layer = Instance.getConnectionMaxLayer();
+ 				Collections.addAll(req1.protocol.library_versions, NativeInstance.getAllVersions());
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatMessageCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatMessageCell.java
+index a96c7d9..5245d2f 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatMessageCell.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatMessageCell.java
+@@ -3402,7 +3402,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
+                 if (currentMessageObject.isSendError()) {
+                     imagePressed = false;
+                     result = false;
+-                } else if (currentMessageObject.type == MessageObject.TYPE_GIF && buttonState == -1 && SharedConfig.isAutoplayGifs() && !currentMessageObject.isRepostPreview && photoImage.getAnimation() == null) {
++                } else if (currentMessageObject.type == MessageObject.TYPE_GIF && buttonState == -1 && SharedConfig.isAutoplayGifs() && !currentMessageObject.isRepostPreview && photoImage.getAnimation() == null && org.telegram.messenger.TrustController.allowsMessage(currentMessageObject)) { // telegram-custom: media trust
+                     imagePressed = false;
+                     result = false;
+                 }
+@@ -5483,6 +5483,11 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
+     }
+ 
+     void didClickedImage() {
++        if (org.telegram.messenger.TrustController.noteTapped(currentMessageObject)) { // telegram-custom: media trust: first tap loads it
++            currentMessageObject.forceUpdate = true;
++            setMessageObject(currentMessageObject, currentMessagesGroup, pinnedBottom, pinnedTop, firstInChat, lastInChatList);
++            return;
++        }
+         if (currentMessageObject.hasMediaSpoilers() && !currentMessageObject.needDrawBluredPreview() && !currentMessageObject.isMediaSpoilersRevealed) {
+             if (delegate != null && currentMessageObject.isSensitive()) {
+                 delegate.didPressRevealSensitiveContent(this);
+@@ -15082,6 +15087,11 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
+     }
+ 
+     void didPressButton(boolean animated, boolean video) {
++        if (org.telegram.messenger.TrustController.noteTapped(currentMessageObject)) { // telegram-custom: media trust: first tap loads it
++            currentMessageObject.forceUpdate = true;
++            setMessageObject(currentMessageObject, currentMessagesGroup, pinnedBottom, pinnedTop, firstInChat, lastInChatList);
++            return;
++        }
+         if (delegate != null && currentMessageObject.isSensitive() && currentMessageObject.hasMediaSpoilers() && !currentMessageObject.needDrawBluredPreview() && !currentMessageObject.isMediaSpoilersRevealed) {
+             delegate.didPressRevealSensitiveContent(this);
+             return;
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java
+index d651923..a032d4c 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java
+@@ -5870,7 +5870,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+             bigThumb = null;
+         }
+         TLRPC.PhotoSize selectedThumb = bigThumb;
+-        if (selectedThumb == null || !DownloadController.getInstance(currentAccount).canDownloadMedia(DownloadController.AUTODOWNLOAD_TYPE_PHOTO, (long) selectedThumb.size)) {
++        if (selectedThumb == null || !org.telegram.messenger.TrustController.getInstance(currentAccount).allowsDialog(currentDialogId) || !DownloadController.getInstance(currentAccount).canDownloadMedia(DownloadController.AUTODOWNLOAD_TYPE_PHOTO, (long) selectedThumb.size)) { // telegram-custom: media trust
+             selectedThumb = smallThumb;
+         }
+ 
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
+index 5fd7244..813fba4 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
+@@ -4011,6 +4011,8 @@ public class ChatActivity extends BaseFragment implements
+                     }
+                 } else if (id == mute) {
+                     toggleMute(false);
++                } else if (id == org.telegram.messenger.TrustController.MENU_ID) { // telegram-custom: media trust
++                    org.telegram.messenger.TrustController.getInstance(currentAccount).menuClicked(dialog_id);
+                 } else if (id == add_shortcut) {
+                     try {
+                         getMediaDataController().installShortcut(currentUser.id, MediaDataController.SHORTCUT_TYPE_USER_OR_CHAT);
+@@ -4376,6 +4378,7 @@ public class ChatActivity extends BaseFragment implements
+                 @Override
+                 public void onShowSubMenu() {
+                     updateScrimSourceBitmap();
++                    org.telegram.messenger.TrustController.getInstance(currentAccount).updateMenuItem(headerItem, dialog_id); // telegram-custom: media trust
+                 }
+ 
+                 @Override
+@@ -4513,6 +4516,9 @@ public class ChatActivity extends BaseFragment implements
+             if (themeDelegate.isThemeChangeAvailable(true)) {
+                 headerItem.lazilyAddSubItem(change_colors, R.drawable.msg_background, LocaleController.getString(R.string.SetWallpapers));
+             }
++            if (chatMode == 0 && org.telegram.messenger.TrustController.getInstance(currentAccount).menuShown(dialog_id)) { // telegram-custom: media trust
++                headerItem.lazilyAddSubItem(org.telegram.messenger.TrustController.MENU_ID, R.drawable.msg_permissions, org.telegram.messenger.TrustController.getInstance(currentAccount).menuText(dialog_id));
++            }
+             if (currentUser != null && currentUser.self && getDialogId() != UserObject.VERIFY) {
+                 headerItem.lazilyAddSubItem(add_shortcut, R.drawable.msg_home, LocaleController.getString(R.string.AddShortcut));
+             }
+@@ -17017,7 +17023,7 @@ public class ChatActivity extends BaseFragment implements
+                 }
+                 getDownloadController().checkUnviewedDownloads(messageCell.getId(), dialog_id);
+                 boolean allowPlayEffect = messageObject.getEffect() != null || ((messageObject.messageOwner.media != null && !messageObject.messageOwner.media.nopremium) || (messageObject.isAnimatedEmojiStickerSingle() && dialog_id > 0));
+-                if ((chatListItemAnimator == null || !chatListItemAnimator.isRunning()) && (!messageObject.isOutOwner() || messageObject.forcePlayEffect) && allowPlayEffect && !messageObject.messageOwner.premiumEffectWasPlayed && (messageObject.isPremiumSticker() || messageCell.getEffect() != null || messageObject.isAnimatedEmojiStickerSingle()) && !walletReceiveAnimationPlaying && emojiAnimationsOverlay.isIdle() && emojiAnimationsOverlay.checkPosition(messageCell, chatListViewPaddingTop, chatListView.getMeasuredHeight() - blurredViewBottomOffset)) {
++                if ((chatListItemAnimator == null || !chatListItemAnimator.isRunning()) && (!messageObject.isOutOwner() || messageObject.forcePlayEffect) && allowPlayEffect && org.telegram.messenger.TrustController.allowsMessage(messageObject) /* telegram-custom: media trust */ && !messageObject.messageOwner.premiumEffectWasPlayed && (messageObject.isPremiumSticker() || messageCell.getEffect() != null || messageObject.isAnimatedEmojiStickerSingle()) && !walletReceiveAnimationPlaying && emojiAnimationsOverlay.isIdle() && emojiAnimationsOverlay.checkPosition(messageCell, chatListViewPaddingTop, chatListView.getMeasuredHeight() - blurredViewBottomOffset)) {
+                     emojiAnimationsOverlay.onTapItem(messageCell, ChatActivity.this, false);
+                 } else if (messageObject.isAnimatedAnimatedEmoji()) {
+                     emojiAnimationsOverlay.preloadAnimation(messageCell);
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/NewsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/NewsActivity.java
+index 4b69633..9946bb7 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/NewsActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/NewsActivity.java
+@@ -2093,6 +2093,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
+                 if (pictures >= 3) break; // a compact row's thumbnails, an expanded row's first screen of gallery
+                 FeedItemCell.Preview preview = FeedItemCell.preview(part, expanded);
+                 if (preview == null) continue;
++                if (!org.telegram.messenger.TrustController.allowsMessage(part)) continue; // telegram-custom: media trust
+                 pictures++;
+                 String name = FileLoader.getAttachFileName(preview.size);
+                 if (TextUtils.isEmpty(name) || prefetches.containsKey(name)) continue;
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
+index 2010ae0..a80b011 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
+@@ -805,6 +805,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+         items.add(SettingCell.Factory.of(9, IconBackgroundColors.ORANGE_DEEP.top, IconBackgroundColors.ORANGE_DEEP.bottom, R.drawable.settings_power, getString(R.string.SettingsPowerSaving), getString(R.string.SettingsPowerSavingInfo)));
+         items.add(SettingCell.Factory.of(10, IconBackgroundColors.PURPLE.top, IconBackgroundColors.PURPLE.bottom, R.drawable.settings_language, getString(R.string.SettingsLanguage), LocaleController.getCurrentLanguageName()));
+         items.add(SettingCell.Factory.of(100, IconBackgroundColors.PURPLE.top, IconBackgroundColors.PURPLE.bottom, R.drawable.msg_stories_stealth, "Ghost mode", "No read receipts, typing or online status", org.telegram.messenger.CustomSettings.isGhostMode() ? "On" : "Off")); // telegram-custom
++        items.add(SettingCell.Factory.of(101, IconBackgroundColors.GREEN.top, IconBackgroundColors.GREEN.bottom, R.drawable.msg_permissions, "Media trust", org.telegram.messenger.TrustController.summary())); // telegram-custom: media trust
+ 
+         items.add(UItem.asShadow(null));
+         if (showWallet && !walletAbove && getMessagesController().config.walletAvailable.get()) {
+@@ -940,6 +941,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+                 org.telegram.messenger.CustomSettings.setGhostMode(!org.telegram.messenger.CustomSettings.isGhostMode());
+                 listView.adapter.update(true);
+                 break;
++            case 101: // telegram-custom: media trust
++                presentSettingFragment(new TrustSettingsActivity());
++                break;
+ 
+             case 11:
+                 presentSettingFragment(new PremiumPreviewFragment("settings"));
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Stories/StoriesController.java b/TMessagesProj/src/main/java/org/telegram/ui/Stories/StoriesController.java
+index 3e0b6b5..50c1032 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Stories/StoriesController.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Stories/StoriesController.java
+@@ -624,6 +624,9 @@ public class StoriesController {
+         if (storyItem.attachPath != null) {
+             return;
+         }
++        if (!org.telegram.messenger.TrustController.getInstance(currentAccount).allowsDialog(dialogId)) { // telegram-custom: media trust
++            return;
++        }
+         boolean canPreloadStories = DownloadController.getInstance(currentAccount).canPreloadStories();
+         if (!canPreloadStories) {
+             return;
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/TrustSettingsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/TrustSettingsActivity.java
+new file mode 100644
+index 0000000..b84de7d
+--- /dev/null
++++ b/TMessagesProj/src/main/java/org/telegram/ui/TrustSettingsActivity.java
+@@ -0,0 +1,105 @@
++package org.telegram.ui;
++
++import android.view.View;
++
++import org.telegram.messenger.TrustController;
++import org.telegram.messenger.TrustRules;
++import org.telegram.ui.ActionBar.AlertDialog;
++import org.telegram.ui.Components.NumberPicker;
++import org.telegram.ui.Components.UItem;
++import org.telegram.ui.Components.UniversalAdapter;
++import org.telegram.ui.Components.UniversalFragment;
++
++import java.util.ArrayList;
++
++// telegram-custom: Settings -> Media trust (docs/trust.md 2.9). One screen,
++// nine rows, same wording as the desktop box. Global for all accounts.
++public class TrustSettingsActivity extends UniversalFragment {
++
++    private static final int ROW_ON = 1;
++    private static final int ROW_TAP = 2;
++    private static final int ROW_RELAY = 3;
++    private static final int ROW_ADMIN = 4;
++    private static final int ROW_CONTACTS = 5;
++    private static final int ROW_SENDER = 6;
++    private static final int ROW_N = 7;
++    private static final int ROW_D = 8;
++    private static final int ROW_GRACE = 9;
++
++    @Override
++    protected CharSequence getTitle() {
++        return "Media trust";
++    }
++
++    @Override
++    protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
++        final TrustRules.Settings s = TrustController.settings();
++        items.add(UItem.asCheck(ROW_ON, "Trust model on").setChecked(s.on));
++        items.add(UItem.asCheck(ROW_TAP, "Untrusted chats: tap to load").setChecked(s.tap));
++        items.add(UItem.asCheck(ROW_RELAY, "Untrusted calls: relay only").setChecked(s.relay));
++        items.add(UItem.asShadow("Media from chats you do not trust waits for a tap: only the blurred preview shows, nothing autoplays, animated stickers stay still. Mark a chat from its ⋮ menu."));
++        items.add(UItem.asCheck(ROW_ADMIN, "Trust groups and channels I run").setChecked(s.admin));
++        items.add(UItem.asCheck(ROW_CONTACTS, "Trust active contacts").setChecked(s.contacts));
++        items.add(UItem.asCheck(ROW_SENDER, "Trust trusted senders in groups").setChecked(s.sender));
++        items.add(UItem.asShadow(null));
++        items.add(UItem.asButton(ROW_N, "Active days needed (1-30)", String.valueOf(s.n)));
++        items.add(UItem.asButton(ROW_D, "Counted over the last days (7-365)", String.valueOf(s.d)));
++        items.add(UItem.asButton(ROW_GRACE, "A hand mark trusts for days (0-365)", String.valueOf(s.grace)));
++        items.add(UItem.asShadow("An active day is a day the person wrote to you in your private chat, as seen by this device. Marks and activity stay on this device."));
++    }
++
++    @Override
++    protected void onClick(UItem item, View view, int position, float x, float y) {
++        final TrustRules.Settings s = TrustController.copySettings();
++        switch (item.id) {
++            case ROW_ON: s.on = !s.on; break;
++            case ROW_TAP: s.tap = !s.tap; break;
++            case ROW_RELAY: s.relay = !s.relay; break;
++            case ROW_ADMIN: s.admin = !s.admin; break;
++            case ROW_CONTACTS: s.contacts = !s.contacts; break;
++            case ROW_SENDER: s.sender = !s.sender; break;
++            case ROW_N: pickNumber(item.id, "Active days needed", 1, 30, s.n); return;
++            case ROW_D: pickNumber(item.id, "Counted over the last days", 7, 365, s.d); return;
++            case ROW_GRACE: pickNumber(item.id, "A hand mark trusts for days", 0, 365, s.grace); return;
++            default: return;
++        }
++        TrustController.saveSettings(s);
++        listView.adapter.update(true);
++    }
++
++    private void pickNumber(int row, String title, int min, int max, int value) {
++        if (getParentActivity() == null) {
++            return;
++        }
++        final NumberPicker picker = new NumberPicker(getParentActivity());
++        picker.setMinValue(min);
++        picker.setMaxValue(max);
++        picker.setValue(value);
++        picker.setWrapSelectorWheel(false);
++        final AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
++        builder.setTitle(title);
++        builder.setView(picker);
++        builder.setNegativeButton("Cancel", null);
++        builder.setPositiveButton("Save", (dialog, which) -> {
++            final TrustRules.Settings s = TrustController.copySettings();
++            final int v = TrustRules.clamp(picker.getValue(), min, max);
++            if (row == ROW_N) {
++                s.n = v;
++            } else if (row == ROW_D) {
++                s.d = v;
++            } else {
++                s.grace = v;
++            }
++            TrustController.saveSettings(s);
++            if (listView != null) {
++                listView.adapter.update(true);
++            }
++        });
++        showDialog(builder.create());
++    }
++
++    @Override
++    protected boolean onLongClick(UItem item, View view, int position, float x, float y) {
++        return false;
++    }
++}
+-- 
+2.56.1
+

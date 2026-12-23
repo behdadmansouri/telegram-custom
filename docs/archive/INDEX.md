@@ -15,4 +15,5 @@ Evidence: dated research and readouts, frozen once read. Conclusions live in `do
 | 2026-10-25-trust-android-review.md | code review of Android patch 0010 (media trust): 11 findings, 2 high | 2026-10-25 |
 | 2026-10-25-caption-ungroup.md | patch 0008 notes: where the album/ungroup decision sits and why each exception | 2026-10-25 |
 | 2026-10-25-night.md | log of the overnight batch-2 run | 2026-10-25 |
+| 2026-10-25-trust-android.md | Android trust patch build log: every hook, deviations from docs/trust.md, review round, port to 13.4.6, CI rounds | 2026-10-25 |
 | 2026-10-25-trust-desktop.md | desktop trust patch 0009: what each hook does, deviations from docs/trust.md, CI compile rounds | 2026-10-25 |
