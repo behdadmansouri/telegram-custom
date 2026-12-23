@@ -39,4 +39,4 @@
 
 ## 📋 Backlog
 - [ ] 🤖 **Patch: no media auto-play or preview from non-contacts** `M`: for an old phone with frozen drivers, where media from strangers is the main remote route
-- [ ] 🤖 **Desktop: send and move to trash** `M`: right-click send in the file box; files go to the desktop trash after upload
+- [ ] 🤖 **Desktop: send and move to trash: try it, then merge** `S`: patch 0013 on `feat/desktop-send-trash`, build it from Actions → desktop; merging to `main` publishes a Release
