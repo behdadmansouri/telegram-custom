@@ -17,7 +17,8 @@
   7) No Wallet entry in Settings, and no AI button in the message field with 3+ lines typed.
 - [ ] 🤖 **Delete `~/.local/share/TelegramCustom.bak-7.2.5-20261223`** `S`: the profile from before 7.5.2 (784 MB); after a week of 7.5.2 working
 - [ ] 🤖 **Trust model on Android** `L` `think`: desktop has it; port `feat/trust-android` from 13.0.3 to the current base: [docs/trust.md](docs/trust.md)
-- [ ] 🤖 **"What's custom" section** `L`: a card per patch with before/after: [design](docs/whats-custom.md)
+- [ ] 🤖 **"What's custom" page, desktop: build it, look at it, merge** `S`: patch 0014 on `feat/whats-custom`, never built or run yet; Actions → desktop on that branch, then ☰ → What's custom; merging to `main` publishes a Release
+- [ ] 🤖 **"What's custom" page, Android** `M`: same card file, new screen: `docs/whats-custom.md` on that branch, "as built" → For Android
 - [ ] 🤖 **Spy essentials (desktop)** `L`: keep deleted + edited messages; storage question below
 - [ ] 🤖 **Message filters (desktop)** `L`: regex hide rules + hide-everything-from list
 
