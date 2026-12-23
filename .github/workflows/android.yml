@@ -44,6 +44,13 @@ jobs:
           path: tg
           submodules: recursive
 
+      # Trust model guard (docs/trust.md 4.1, C1): upstream calling a gated
+      # media function from a new file, or dropping a hooked one, fails here
+      # before the long build. Counted on the stock checkout (HEAD), so our
+      # own patches never count.
+      - name: Media caller guard
+        run: bash custom/.github/media-callers.sh check android tg HEAD
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -69,6 +76,13 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: bash custom/android/customize.sh tg
+
+      # The trust rule table (C2): plain javac of the patched TrustRules.java,
+      # no Android SDK needed.
+      - name: Trust rule tests
+        run: |
+          javac -d /tmp/trust-test tg/TMessagesProj/src/main/java/org/telegram/messenger/TrustRules.java custom/android/tests/TrustRulesTest.java
+          java -cp /tmp/trust-test TrustRulesTest
 
       - uses: actions/cache@v4
         with:
@@ -147,6 +161,16 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           command -v gh > /dev/null || pacman -S --noconfirm --needed github-cli > /dev/null
+          # RELEASE_TAG is set once release.sh has published: only the channel
+          # post is left to fail then, and main and the release are fine. One
+          # open issue is enough for that, it repeats until the secrets change.
+          if [[ -n ${RELEASE_TAG:-} ]]; then
+            title="Android: released, but the Telegram channel post failed"
+            open=$(gh issue list --state open -L 200 --json title -q '.[].title' | grep -cxF "$title" || true)
+            (( open )) || gh issue create --title "$title" \
+              --body "$RELEASE_TAG is published and on main; only the post to the channel was refused. The log of **Announce on Telegram** has Telegram's answer; \"chat not found\" means the TELEGRAM_CHANNEL_ID secret is wrong or the bot is not an admin of the channel. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. After fixing it, Actions, announce re-posts the newest release."
+            exit 0
+          fi
           failed=$(gh run view "$GITHUB_RUN_ID" --json jobs -q '[.jobs[].steps[] | select(.conclusion == "failure") | .name] | join(", ")')
           gh issue create --title "${GITHUB_REF#refs/heads/}: build failed (${failed:-see run})" \
             --body "The automatic upstream bump did not build, so nothing was released and main is unchanged. Failed step: ${failed:-unknown}. A patch that no longer applies shows up in **Customize** (Android) or **Build** (desktop). Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. Fix it on the branch and rerun the workflow there, or delete the branch to let the next bump through."
