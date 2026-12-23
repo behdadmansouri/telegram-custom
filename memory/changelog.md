@@ -10,3 +10,4 @@
 - 2026-10-25: daily automatic upstream bumps (Android: DrKLO `update to X`; desktop: Manjaro stable's version when the Arch recipe is unchanged), released when they build, an issue when not.
 - 2026-10-25: `desktop/auto-update.sh --enable` sets up a daily laptop update with notifications; phone updates through Obtainium.
 - 2026-12-23: desktop 7.5.2 installed on the laptop from the branch build; 7.2.5 crashed after the 2026-12-20 Manjaro update.
+- 2026-12-23: both platforms stop reporting reading times and taps to Telegram; widgets run only on a tap; Money entry and AI rewrite hidden; Android sends no SIM reports; News has no ads.

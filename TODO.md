@@ -22,11 +22,14 @@
 - [ ] 🧍 **Send and move to trash** - long-press send → Send and move to trash; after the upload one Android dialog asks to trash the originals.
 - [ ] 🧍 **Build number shows after the version** - Android: Settings footer ends "· TG Custom b<run>"; desktop: ☰ footer reads "Version 7.2.5 · b<run> – About". The number matches the release tag's `-b<run>`.
 
+- [ ] 🧍 **A bot's widget waits for a tap** - it shows "Tap to run the widget" (desktop: "Click to run"), and scrolling or long-pressing over it still works.
+- [ ] 🧍 **No Money / Wallet entry and no AI button** - desktop ☰ menu, Android Settings, and the message field with 3+ lines typed.
+
 - [ ] 🤖 **Upstream bumps land by themselves** - Actions → upstream daily run; a new `update to X` shows up as a Release, or as an issue when a patch broke.
 - [ ] 🤖 **Each `main` release has an attestation and a channel post** - `gh attestation verify` on the APK; the post in the channel.
 
 ## 🤔 Needs your call
-- [ ] 🧍 **What to cut from the new versions?** `S`: SIM diagnostics, the News feed, Money, the AI rewrite button, widgets that run without a tap: [report](docs/archive/2026-12-23-whats-new.md)
+- [ ] 🧍 **Keep or hide the News feed?** `S`: its reports and ads are already cut; my pick is hide it on both: [what it sends](docs/upstream-privacy.md)
 - [ ] 🧍 **More hardening: which of these?** `S`: typing previews, secret-chat previews, static stickers in untrusted chats, local drafts, no Google libs: [plan](docs/plan.md) → batch 2 step 6
 - [ ] 🧍 **Back up `.secrets/`** `S`: the Android signing key; lose it and every update needs an uninstall
 - [ ] 🧍 **Spy essentials: encrypt the saved deleted messages?** `S` `think`: my pick is encrypted under the local passcode (AyuGram keeps them in plaintext)

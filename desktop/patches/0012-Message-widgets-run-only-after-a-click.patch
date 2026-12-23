@@ -1,0 +1,253 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Bmans <24507877+behdadmansouri@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 06:55:59 -0500
+Subject: [PATCH] Message widgets run only after a click
+
+---
+ .../view/media/history_view_html_widget.cpp   | 30 +++++++++++++++----
+ .../view/media/history_view_html_widget.h     |  6 +++-
+ .../profile/info_profile_bot_widget_page.cpp  | 23 +++++++++-----
+ .../profile/info_profile_bot_widget_page.h    |  1 +
+ .../SourceFiles/tgw/tgw_stopped_badge.cpp     |  7 +++--
+ Telegram/SourceFiles/tgw/tgw_stopped_badge.h  |  3 +-
+ 6 files changed, 53 insertions(+), 17 deletions(-)
+
+diff --git a/Telegram/SourceFiles/history/view/media/history_view_html_widget.cpp b/Telegram/SourceFiles/history/view/media/history_view_html_widget.cpp
+index a15c65d04..21b7857e8 100644
+--- a/Telegram/SourceFiles/history/view/media/history_view_html_widget.cpp
++++ b/Telegram/SourceFiles/history/view/media/history_view_html_widget.cpp
+@@ -92,7 +92,16 @@ HtmlWidget::HtmlWidget(
+ 	Element *replacing)
+ : Media(parent)
+ , _anchors(anchors)
+-, _cardLink(std::make_shared<LambdaClickHandler>([] {})) {
++, _cardLink(std::make_shared<LambdaClickHandler>([] {}))
++, _runLink(std::make_shared<LambdaClickHandler>([
++	=,
++	weak = base::make_weak(this)
++] {
++	if (weak) {
++		_allowed = true;
++		_parent->repaint();
++	}
++})) {
+ 	auto descriptor = Tgw::RuntimeDescriptor{
+ 		.view = parent,
+ 		.item = realParent,
+@@ -116,6 +125,7 @@ HtmlWidget::HtmlWidget(
+ 	}
+ 	if (_runtime) {
+ 		_heavy = heavy;
++		_allowed = previous->_allowed;
+ 		_runtime->attachView(
+ 			parent,
+ 			std::move(descriptor.resize),
+@@ -454,10 +464,14 @@ void HtmlWidget::draw(QPainter &p, const PaintContext &context) const {
+ 				PaintKeptFrame(p, card, rounding, frame);
+ 			}
+ 		}
+-		_runtime->painted();
++		if (_allowed) {
++			_runtime->painted();
++		}
+ 	}
+ 	const auto state = _runtime->state();
+-	if (state == Tgw::Runtime::State::Stopped
++	if (!_allowed) {
++		drawStopped(p, context, card, u"Click to run the widget"_q);
++	} else if (state == Tgw::Runtime::State::Stopped
+ 		|| state == Tgw::Runtime::State::Failed) {
+ 		drawStopped(p, context, card);
+ 	}
+@@ -475,7 +489,8 @@ void HtmlWidget::draw(QPainter &p, const PaintContext &context) const {
+ void HtmlWidget::drawStopped(
+ 		QPainter &p,
+ 		const PaintContext &context,
+-		QRect card) const {
++		QRect card,
++		const QString &text) const {
+ 	const auto sti = context.imageStyle();
+ 	Tgw::PaintStoppedBadge(
+ 		p,
+@@ -483,7 +498,8 @@ void HtmlWidget::drawStopped(
+ 		st::tgwStoppedBadge,
+ 		sti->msgDateImgBg,
+ 		sti->msgDateImgBgCorners,
+-		context.st->msgDateImgFg());
++		context.st->msgDateImgFg(),
++		text);
+ }
+ 
+ TextState HtmlWidget::textState(
+@@ -502,6 +518,8 @@ TextState HtmlWidget::textState(
+ 			|| (info.cursor != CursorState::None)
+ 			|| info.customTooltip;
+ 		return meaningful ? info : result;
++	} else if (!_allowed) {
++		result.link = _runLink;
+ 	} else if (const auto core = pointerCore()) {
+ 		using Flag = Ui::Text::StateRequest::Flag;
+ 		const auto hand = (request.flags & Flag::LookupLink)
+@@ -525,7 +543,7 @@ void HtmlWidget::updatePressed(QPoint point) {
+ 
+ bool HtmlWidget::toggleSelectionByHandlerClick(
+ 		const ClickHandlerPtr &p) const {
+-	return (p == _cardLink);
++	return (p == _cardLink) || (p == _runLink);
+ }
+ 
+ bool HtmlWidget::dragItemByHandler(const ClickHandlerPtr &p) const {
+diff --git a/Telegram/SourceFiles/history/view/media/history_view_html_widget.h b/Telegram/SourceFiles/history/view/media/history_view_html_widget.h
+index 0631320a2..ac1da1537 100644
+--- a/Telegram/SourceFiles/history/view/media/history_view_html_widget.h
++++ b/Telegram/SourceFiles/history/view/media/history_view_html_widget.h
+@@ -114,13 +114,17 @@ private:
+ 	void drawStopped(
+ 		QPainter &p,
+ 		const PaintContext &context,
+-		QRect card) const;
++		QRect card,
++		const QString &text = QString()) const;
+ 	void runtimeHeightChanged();
+ 	void runtimeHeavyChanged();
+ 
+ 	const Tgw::Anchors _anchors;
+ 	std::unique_ptr<Tgw::Runtime> _runtime;
+ 	const ClickHandlerPtr _cardLink;
++	// telegram-custom: a widget runs nothing before the user's click on it.
++	const ClickHandlerPtr _runLink;
++	bool _allowed = false;
+ 	mutable Tgw::ThemeKey _themeKey;
+ 	QPoint _pointerPoint;
+ 	mutable std::optional<HtmlWidgetGeometry> _placed;
+diff --git a/Telegram/SourceFiles/info/profile/info_profile_bot_widget_page.cpp b/Telegram/SourceFiles/info/profile/info_profile_bot_widget_page.cpp
+index 09a7eb761..f7ded2b14 100644
+--- a/Telegram/SourceFiles/info/profile/info_profile_bot_widget_page.cpp
++++ b/Telegram/SourceFiles/info/profile/info_profile_bot_widget_page.cpp
+@@ -884,7 +884,7 @@ void BotWidgetPage::scrolled(int top) {
+ 		_body->update(0, top, _body->width(), radius);
+ 	}
+ 	_scrollTop = top;
+-	if (stopped()) {
++	if (!_allowed || stopped()) {
+ 		_body->update();
+ 	}
+ }
+@@ -904,7 +904,7 @@ void BotWidgetPage::prime(Fn<void()> ready) {
+ }
+ 
+ void BotWidgetPage::startPrimed() {
+-	if (_primed && applyRenderTarget()) {
++	if (_primed && _allowed && applyRenderTarget()) {
+ 		_runtime->painted();
+ 	}
+ }
+@@ -914,7 +914,7 @@ void BotWidgetPage::checkPrimed() {
+ 		return;
+ 	}
+ 	const auto core = _runtime->core();
+-	if ((core && core->frameBytes() > 0) || stopped()) {
++	if (!_allowed || (core && core->frameBytes() > 0) || stopped()) {
+ 		crl::on_main(this, _primed);
+ 	} else if (core) {
+ 		core->requestFrame();
+@@ -965,10 +965,10 @@ void BotWidgetPage::paintBody(QRect clip) {
+ 	} else {
+ 		PaintDocument(p, clip, bg, document, picture);
+ 	}
+-	if (ready) {
++	if (ready && _allowed) {
+ 		_runtime->painted();
+ 	}
+-	if (stopped()) {
++	if (!_allowed || stopped()) {
+ 		const auto top = scroll()->scrollTop() + _chromeTop;
+ 		const auto bottom = scroll()->scrollTop()
+ 			+ scroll()->height()
+@@ -979,7 +979,8 @@ void BotWidgetPage::paintBody(QRect clip) {
+ 			st::tgwStoppedBadge,
+ 			st::msgDateImgBg,
+ 			Ui::CachedCornerPixmaps(Ui::DateCorners),
+-			st::msgDateImgFg);
++			st::msgDateImgFg,
++			_allowed ? QString() : u"Click to run the widget"_q);
+ 	}
+ }
+ 
+@@ -1028,6 +1029,13 @@ base::EventFilterResult BotWidgetPage::pointerPressed(
+ 	if (e->button() != Qt::LeftButton) {
+ 		return base::EventFilterResult::Continue;
+ 	}
++	if (!_allowed) {
++		_allowed = true;
++		_body->update();
++		updateCursor();
++		e->accept();
++		return base::EventFilterResult::Cancel;
++	}
+ 	syncInput();
+ 	if (const auto core = _runtime->interactive()) {
+ 		core->pointerPress(
+@@ -1074,7 +1082,8 @@ void BotWidgetPage::cancelInput() {
+ 
+ void BotWidgetPage::updateCursor() {
+ 	const auto core = _runtime->interactive();
+-	const auto hand = _hovered && core && core->handCursor();
++	const auto hand = _hovered
++		&& (!_allowed || (core && core->handCursor()));
+ 	if (_handCursor != hand) {
+ 		_handCursor = hand;
+ 		_body->setCursor(hand ? style::cur_pointer : style::cur_default);
+diff --git a/Telegram/SourceFiles/info/profile/info_profile_bot_widget_page.h b/Telegram/SourceFiles/info/profile/info_profile_bot_widget_page.h
+index 6e744931f..241c91ab6 100644
+--- a/Telegram/SourceFiles/info/profile/info_profile_bot_widget_page.h
++++ b/Telegram/SourceFiles/info/profile/info_profile_bot_widget_page.h
+@@ -166,6 +166,7 @@ private:
+ 	bool _geometryReady = false;
+ 	bool _hovered = false;
+ 	bool _handCursor = false;
++	bool _allowed = false; // telegram-custom: runs only after a click
+ 	bool _startPending = false;
+ 	bool _warningRequired = false;
+ 	bool _warningPainted = false;
+diff --git a/Telegram/SourceFiles/tgw/tgw_stopped_badge.cpp b/Telegram/SourceFiles/tgw/tgw_stopped_badge.cpp
+index a1e559638..2574e619a 100644
+--- a/Telegram/SourceFiles/tgw/tgw_stopped_badge.cpp
++++ b/Telegram/SourceFiles/tgw/tgw_stopped_badge.cpp
+@@ -20,7 +20,8 @@ void PaintStoppedBadge(
+ 		const style::TgwStoppedBadge &st,
+ 		style::color bg,
+ 		const Ui::CornersPixmaps &corners,
+-		style::color fg) {
++		style::color fg,
++		const QString &text) {
+ 	const auto &font = st.font;
+ 	const auto padding = st.padding;
+ 	const auto skip = st.skip;
+@@ -32,7 +33,9 @@ void PaintStoppedBadge(
+ 	if (available <= 0) {
+ 		return;
+ 	}
+-	const auto label = font->elided(tr::lng_tgw_stopped(tr::now), available);
++	const auto label = font->elided(
++		text.isEmpty() ? tr::lng_tgw_stopped(tr::now) : text,
++		available);
+ 	if (label.isEmpty()) {
+ 		return;
+ 	}
+diff --git a/Telegram/SourceFiles/tgw/tgw_stopped_badge.h b/Telegram/SourceFiles/tgw/tgw_stopped_badge.h
+index 70b2da5ef..ad4efd356 100644
+--- a/Telegram/SourceFiles/tgw/tgw_stopped_badge.h
++++ b/Telegram/SourceFiles/tgw/tgw_stopped_badge.h
+@@ -23,6 +23,7 @@ void PaintStoppedBadge(
+ 	const style::TgwStoppedBadge &st,
+ 	style::color bg,
+ 	const Ui::CornersPixmaps &corners,
+-	style::color fg);
++	style::color fg,
++	const QString &text = QString()); // telegram-custom: else "stopped"
+ 
+ } // namespace Tgw
+-- 
+2.56.1
+
