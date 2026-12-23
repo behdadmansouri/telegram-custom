@@ -1,6 +1,6 @@
 # what's custom 🃏
 
-**Status (2026-12-23):** desktop is written: patch `0014-What-s-custom` on branch `feat/whats-custom`, mock-up [day](archive/2026-12-23-whats-custom-desktop-day.png) / [night](archive/2026-12-23-whats-custom-desktop-night.png). Android is not started; section 3 is its plan.
+**Status (2026-12-23):** desktop is written and type-checked, not yet built or run: patch `0014-What-s-custom` on branch `feat/whats-custom`, mock-up [day](archive/2026-12-23-whats-custom-desktop-day.png) / [night](archive/2026-12-23-whats-custom-desktop-night.png). Android is not started; section 3 is its plan.
 
 ## as built (2026-12-23, wins over the design below)
 
