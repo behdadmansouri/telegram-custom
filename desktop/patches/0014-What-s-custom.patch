@@ -12,33 +12,37 @@ The cards are data: desktop/build.sh writes Resources/custom/whats-custom.json
 Android build can read too. Instant notifications gets its switch here, on by
 default, key "notifyWithoutDelay" in custom.json.
 ---
- Telegram/CMakeLists.txt                       |   3 +
+ Telegram/CMakeLists.txt                       |   5 +
  Telegram/Resources/qrc/telegram/custom.qrc    |   6 +
- .../SourceFiles/custom/custom_settings.cpp    |  17 +
- Telegram/SourceFiles/custom/custom_settings.h |   5 +
- .../custom/custom_whats_custom.cpp            | 385 ++++++++++++++++++
+ .../SourceFiles/custom/custom_switches.cpp    |  53 +++
+ Telegram/SourceFiles/custom/custom_switches.h |  12 +
+ .../custom/custom_whats_custom.cpp            | 386 ++++++++++++++++++
  .../SourceFiles/custom/custom_whats_custom.h  |  20 +
  .../window/notifications_manager.cpp          |   3 +-
  .../SourceFiles/window/window_main_menu.cpp   |   7 +
- 8 files changed, 445 insertions(+), 1 deletion(-)
+ 8 files changed, 491 insertions(+), 1 deletion(-)
  create mode 100644 Telegram/Resources/qrc/telegram/custom.qrc
+ create mode 100644 Telegram/SourceFiles/custom/custom_switches.cpp
+ create mode 100644 Telegram/SourceFiles/custom/custom_switches.h
  create mode 100644 Telegram/SourceFiles/custom/custom_whats_custom.cpp
  create mode 100644 Telegram/SourceFiles/custom/custom_whats_custom.h
 
 diff --git a/Telegram/CMakeLists.txt b/Telegram/CMakeLists.txt
-index e2ef779a6..baeab7633 100644
+index e2ef779a6..3ae15bba2 100644
 --- a/Telegram/CMakeLists.txt
 +++ b/Telegram/CMakeLists.txt
-@@ -691,6 +691,8 @@ PRIVATE
+@@ -691,6 +691,10 @@ PRIVATE
      custom/custom_trust.cpp
      custom/custom_trust.h
      custom/custom_trust_rules.h
++    custom/custom_switches.cpp
++    custom/custom_switches.h
 +    custom/custom_whats_custom.cpp
 +    custom/custom_whats_custom.h
      core/application.cpp
      core/application.h
      core/proxy_rotation_manager.cpp
-@@ -3014,6 +3016,7 @@ PRIVATE
+@@ -3014,6 +3018,7 @@ PRIVATE
      qrc/emoji_8.qrc
      qrc/emoji_preview.qrc
      qrc/telegram/animations.qrc
@@ -58,73 +62,89 @@ index 000000000..c906fa0f6
 +    <file alias="telegram-logo.png">../../custom/telegram-logo.png</file>
 +  </qresource>
 +</RCC>
-diff --git a/Telegram/SourceFiles/custom/custom_settings.cpp b/Telegram/SourceFiles/custom/custom_settings.cpp
-index 21469a449..3dec73916 100644
---- a/Telegram/SourceFiles/custom/custom_settings.cpp
-+++ b/Telegram/SourceFiles/custom/custom_settings.cpp
-@@ -15,6 +15,7 @@ namespace {
- struct State {
- 	base::flat_set<FilterId> hiddenFolderCounters;
- 	bool ghostMode = false;
-+	bool notifyWithoutDelay = true;
- 	rpl::event_stream<> changes;
- };
- 
-@@ -35,6 +36,8 @@ State &Get() {
- 				state.hiddenFolderCounters.emplace(FilterId(id.toInt()));
- 			}
- 			state.ghostMode = object.value(u"ghostMode"_q).toBool();
-+			state.notifyWithoutDelay = object.value(
-+				u"notifyWithoutDelay"_q).toBool(true);
- 		}
- 	}
- 	return state;
-@@ -53,6 +56,7 @@ void Save() {
- 	}
- 	object.insert(u"hiddenFolderCounters"_q, list);
- 	object.insert(u"ghostMode"_q, Get().ghostMode);
-+	object.insert(u"notifyWithoutDelay"_q, Get().notifyWithoutDelay);
- 
- 	// Atomic: a crash mid-write can't truncate the old file.
- 	auto file = QSaveFile(Path());
-@@ -98,4 +102,17 @@ void SetGhostMode(bool enabled) {
- 	}
- }
- 
+diff --git a/Telegram/SourceFiles/custom/custom_switches.cpp b/Telegram/SourceFiles/custom/custom_switches.cpp
+new file mode 100644
+index 000000000..b1ccdf0de
+--- /dev/null
++++ b/Telegram/SourceFiles/custom/custom_switches.cpp
+@@ -0,0 +1,53 @@
++// telegram-custom: see custom_switches.h.
++#include "custom/custom_switches.h"
++
++#include "settings.h"
++
++#include <QtCore/QFile>
++#include <QtCore/QJsonDocument>
++#include <QtCore/QJsonObject>
++#include <QtCore/QSaveFile>
++
++namespace Custom {
++namespace {
++
++[[nodiscard]] QString Path() {
++	return cWorkingDir() + u"custom.json"_q;
++}
++
++[[nodiscard]] QJsonObject Read() {
++	auto file = QFile(Path());
++	return file.open(QIODevice::ReadOnly)
++		? QJsonDocument::fromJson(file.readAll()).object()
++		: QJsonObject();
++}
++
++bool &NotifyFlag() {
++	static auto result = Read().value(u"notifyWithoutDelay"_q).toBool(true);
++	return result;
++}
++
++} // namespace
++
 +bool NotifyWithoutDelay() {
-+	return Get().notifyWithoutDelay;
++	return NotifyFlag();
 +}
 +
 +void SetNotifyWithoutDelay(bool enabled) {
-+	auto &state = Get();
-+	if (state.notifyWithoutDelay != enabled) {
-+		state.notifyWithoutDelay = enabled;
-+		Save();
-+		state.changes.fire({});
++	if (NotifyFlag() == enabled) {
++		return;
++	}
++	NotifyFlag() = enabled;
++
++	auto object = Read(); // Keep the other modules' keys.
++	object.insert(u"notifyWithoutDelay"_q, enabled);
++
++	// Atomic: a crash mid-write can't truncate the old file.
++	auto file = QSaveFile(Path());
++	if (file.open(QIODevice::WriteOnly)) {
++		file.write(QJsonDocument(object).toJson());
++		file.commit();
 +	}
 +}
 +
- } // namespace Custom
-diff --git a/Telegram/SourceFiles/custom/custom_settings.h b/Telegram/SourceFiles/custom/custom_settings.h
-index fb26f75cb..225aa75a6 100644
---- a/Telegram/SourceFiles/custom/custom_settings.h
-+++ b/Telegram/SourceFiles/custom/custom_settings.h
-@@ -18,4 +18,9 @@ void ToggleFolderCounterHidden(FilterId id);
- [[nodiscard]] bool GhostMode();
- void SetGhostMode(bool enabled);
- 
++} // namespace Custom
+diff --git a/Telegram/SourceFiles/custom/custom_switches.h b/Telegram/SourceFiles/custom/custom_switches.h
+new file mode 100644
+index 000000000..d3043fbd6
+--- /dev/null
++++ b/Telegram/SourceFiles/custom/custom_switches.h
+@@ -0,0 +1,12 @@
++// telegram-custom: on/off switches of the "What's custom" page that no other
++// module owns. Kept in <workdir>/custom.json next to custom_settings' keys.
++#pragma once
++
++namespace Custom {
++
 +// Notify at once instead of waiting to see whether another online device
-+// reads the message first. On unless switched off in "What's custom".
++// reads the message first. On by default.
 +[[nodiscard]] bool NotifyWithoutDelay();
 +void SetNotifyWithoutDelay(bool enabled);
 +
- } // namespace Custom
++} // namespace Custom
 diff --git a/Telegram/SourceFiles/custom/custom_whats_custom.cpp b/Telegram/SourceFiles/custom/custom_whats_custom.cpp
 new file mode 100644
-index 000000000..a868a6518
+index 000000000..73649d390
 --- /dev/null
 +++ b/Telegram/SourceFiles/custom/custom_whats_custom.cpp
-@@ -0,0 +1,385 @@
+@@ -0,0 +1,386 @@
 +// telegram-custom: see custom_whats_custom.h.
 +#include "custom/custom_whats_custom.h"
 +
@@ -132,6 +152,7 @@ index 000000000..a868a6518
 +#include "boxes/about_box.h"
 +#include "core/version.h"
 +#include "custom/custom_settings.h"
++#include "custom/custom_switches.h"
 +#include "custom/custom_trust.h"
 +#include "data/data_user.h"
 +#include "main/main_session.h"
@@ -537,14 +558,14 @@ index 000000000..8a7df1f85
 +
 +} // namespace Custom
 diff --git a/Telegram/SourceFiles/window/notifications_manager.cpp b/Telegram/SourceFiles/window/notifications_manager.cpp
-index bd12e3c7b..4cf42602f 100644
+index bd12e3c7b..27277c653 100644
 --- a/Telegram/SourceFiles/window/notifications_manager.cpp
 +++ b/Telegram/SourceFiles/window/notifications_manager.cpp
 @@ -6,6 +6,7 @@ For license and copyright information please follow this link:
  https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
  */
  #include "window/notifications_manager.h"
-+#include "custom/custom_settings.h" // telegram-custom
++#include "custom/custom_switches.h" // telegram-custom
  
  #include "api/api_reactions_notify_settings.h"
  #include "api/api_updates.h"
