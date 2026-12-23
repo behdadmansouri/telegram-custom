@@ -1,6 +1,19 @@
 # what's custom 🃏
 
-**Status (2026-12-23):** design only, nothing built. Before starting: re-check the anchors against the current bases, take the next free patch number (0010-0012 are taken on both platforms), and add cards for the patches that came after this was written (reading and SIM reports, Money/AI buttons, widgets on tap).
+**Status (2026-12-23):** desktop is written: patch `0014-What-s-custom` on branch `feat/whats-custom`, mock-up [day](archive/2026-12-23-whats-custom-desktop-day.png) / [night](archive/2026-12-23-whats-custom-desktop-night.png). Android is not started; section 3 is its plan.
+
+## as built (2026-12-23, wins over the design below)
+
+- **One card file for both apps:** `cards/whats-custom.json` holds every title, line, drawing and switch name. `cards/build.py <platform> <out>` writes the flat list that platform's app reads, and leaves out a card whose patch is not in its `patches/` folder, so a card can land before its patch. This replaces the two hand-kept registries (section 1) and the "not in v1" answer to question 7.
+- **A patch without a card fails patch-lint** (`cards/build.py check`), in place of C1. The README table is not checked.
+- **Desktop is a settings page, not a box:** `Custom::WhatsCustom`, a normal `Settings::Section` with the usual back button and scrolling, opened from ☰ → What's custom under Ghost mode.
+- **Switches:** Ghost mode, and instant notifications (`notifyWithoutDelay` in `custom.json`, on by default). The guard for the second is in patch 0014 itself, so 0004 and 0005 stay as they are. The menu is rebuilt each time it opens, so Ghost mode there follows the page without G2.
+- **"Show me"** on three: locked emoji (Saved Messages plus a hint), build number (About), media trust (its box). A place is a name in the card file (`open`) that the app maps to code. Folder counters say "right-click a folder tab" in the text instead.
+- **New drawing word:** `icon:<name>`, a different icon on one side (Ghost mode: read ticks before, crossed eye after).
+- **Preview:** `.github/whats-custom-sheet.py` draws the page from the card file; no contact-sheet program in CI (C2, D3).
+- **For Android:** call `cards/build.py android <tree>/TMessagesProj/src/main/assets/whats-custom.json` in `customize.sh`, read it in the new screen, map the same icon, `toggle` and `open` names. The cards for Android's own patches are already in the file.
+
+The original design (2026-10-25) follows.
 
 Design for [Plan_telegram_custom.md](Plan_telegram_custom.md) batch 2 step 7: a section in each client with one card per patch. Each card holds a before/after glyph, one line, its toggle where it has one, and a "Show me" button that jumps to where the feature lives. Anchors are stock Android 13.0.3 (`0aae9598`) and tdesktop 7.2.5 (the full release tarball, submodules included, so lib_ui palette and style names were checked too), read 2026-10-25. "After 0004" means the line patch 0004 (Ghost mode) inserts next to that stock line. Patch set: `origin/batch-2` (Android 0001-0009, desktop 0001-0008). Revised after [critique 1](archive/2026-10-25-whats-custom-critique-1.md). Nothing built.
 

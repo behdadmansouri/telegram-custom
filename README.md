@@ -38,6 +38,7 @@ published there with its checksum and the patch list (with line counts) it was b
 | No SIM reports (carrier, country, SIM state), whatever the server asks for | ✓ | |
 | Message widgets (small programs bots put in a chat) run only after a tap | ✓ | ✓ |
 | Money / Wallet entry and the AI rewrite button hidden; per-chat auto-rewrite off | ✓ | ✓ |
+| What's custom: a page in the app with one card per patch, before and after, and the switches | | ✓ |
 
 Beyond the patches, the build changes only identity: package / app id, name, a purple icon, its own
 signing key and its own `api_id` (see [`android/customize.sh`](android/customize.sh),

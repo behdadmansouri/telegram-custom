@@ -80,3 +80,9 @@ A source tree only for the edit (~0.5 GB), deleted after; never a build.
    (a git tree; tag `upstream` = stock, branch `custom` = upstream + our patches).
 2. Edit there, commit. From the project root: `git -C ~/.cache/telegram-custom/src/tdesktop-<ver>-full format-patch -N --zero-commit upstream -o "$PWD/desktop/patches"`
 3. Push to a branch, run the **desktop** workflow on it, try it with `desktop/install.sh --from-ci`. Then `rm -rf ~/.cache/telegram-custom`.
+
+## 🃏 the card of a patch
+Every patch has a card on the in-app "What's custom" page; patch-lint fails without one.
+1. Add an entry to `cards/whats-custom.json` (its first lines explain the fields); one entry serves both apps.
+2. `python3 cards/build.py check`
+3. To see it: `python3 .github/whats-custom-sheet.py ~/.cache/telegram-custom/src/tdesktop-<ver>-full <folder>` draws the desktop page, day and night.

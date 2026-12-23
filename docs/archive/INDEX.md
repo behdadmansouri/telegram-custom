@@ -18,3 +18,5 @@ Evidence: dated research and readouts, frozen once read. Conclusions live in `do
 | 2026-10-25-trust-desktop.md | desktop trust patch 0009: what each hook does, deviations from docs/trust.md, CI compile rounds | 2026-10-25 |
 | 2026-12-20-port-7.5.2.md | desktop port 7.2.5 → 7.5.2: recipe diff, CI result, why the old build crashed | 2026-12-20 |
 | 2026-12-23-whats-new.md | what upstream added (desktop 7.2.5 to 7.5.4, Android 13.0.3 to 13.4.6), what could be cut, what other open source clients changed | 2026-12-23 |
+| 2026-12-23-whats-custom-desktop-day.png | mock-up of the desktop What's custom page, all 12 cards, day theme (drawn by .github/whats-custom-sheet.py) | 2026-12-23 |
+| 2026-12-23-whats-custom-desktop-night.png | the same page, night theme | 2026-12-23 |
