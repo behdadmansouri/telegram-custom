@@ -18,6 +18,7 @@
 6. Broken build? `desktop/install.sh --rollback` swaps the previous one back.
 7. **Folder counter:** right-click a folder tab → Hide/Show unread counter.
 8. **Media trust:** chat ⋮ menu → the trust line (state first, then the action, e.g. "Untrusted · Trust this chat"). Numbers and switches: Settings → Advanced → Automatic media download → Media trust.
+9. **Hide Money or News:** Settings → Premium & extras → Show in the app. Both are shown unless you switch them off.
 
 ## 📱 android
 1. **Download:** the repo's **Releases** page, newest "Android" release → the `.apk`. A push to

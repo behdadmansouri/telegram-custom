@@ -37,7 +37,8 @@ published there with its checksum and the patch list (with line counts) it was b
 | No reading reports: Telegram is not told how long you looked at a channel post or what you tapped in it | ✓ | ✓ |
 | No SIM reports (carrier, country, SIM state), whatever the server asks for | ✓ | |
 | Message widgets (small programs bots put in a chat) run only after a tap | ✓ | ✓ |
-| Money / Wallet entry and the AI rewrite button hidden; per-chat auto-rewrite off | ✓ | ✓ |
+| AI rewrite button hidden; per-chat auto-rewrite off | ✓ | ✓ |
+| Settings → Premium & extras: Premium, Stars, TON, Business and gifts on one page, with switches to hide Money and News | | ✓ |
 
 Beyond the patches, the build changes only identity: package / app id, name, a purple icon, its own
 signing key and its own `api_id` (see [`android/customize.sh`](android/customize.sh),

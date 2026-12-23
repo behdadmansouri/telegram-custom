@@ -6,7 +6,7 @@
   1) the purple icon; right-click a folder tab → Hide unread counter.
   2) ☰ footer reads "Version 7.5.2 · b<run> – About"; the number matches the release tag's `-b<run>`.
   3) A bot's widget shows "Click to run", and scrolling or long-pressing over it still works.
-  4) No Money entry in ☰, and no AI button in the message field with 3+ lines typed.
+  4) Settings → Premium & extras: turn Money and News off, both leave ☰ at once. No AI button in the message field with 3+ lines typed.
 - [ ] 🧍 **Phone: install Obtainium, add this repo, then look at TG Custom for 5 minutes** `S`: steps in [USAGE.md](USAGE.md) → android. Use 13.4.6 build 23 or newer (published 2026-12-23). Look for:
   1) It installs next to the official app as TG Custom, purple icon.
   2) No ads; Settings → Ghost mode row; long-press a folder tab → Hide unread counter; locked emoji gone from the picker.

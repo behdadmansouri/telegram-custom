@@ -1,13 +1,13 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Bmans <24507877+behdadmansouri@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 06:55:57 -0500
-Subject: [PATCH] Hide the Money menu entry and the AI rewrite button
+Subject: [PATCH] Hide the AI rewrite button
 
+The button and the per-chat auto-rewrite, whose off switch goes with it.
 ---
  .../view/controls/history_view_compose_ai_rewrite.cpp      | 7 ++++++-
  .../SourceFiles/ui/controls/compose_ai_button_factory.cpp  | 3 ++-
- Telegram/SourceFiles/window/window_main_menu.cpp           | 5 +----
- 3 files changed, 9 insertions(+), 6 deletions(-)
+ 2 files changed, 8 insertions(+), 2 deletions(-)
 
 diff --git a/Telegram/SourceFiles/history/view/controls/history_view_compose_ai_rewrite.cpp b/Telegram/SourceFiles/history/view/controls/history_view_compose_ai_rewrite.cpp
 index 5f2fee89d..2f067be30 100644
@@ -48,22 +48,6 @@ index 9aa167a70..5cb15e788 100644
  		|| session->data().aiComposeTones().list().empty()) {
  		return false;
  	}
-diff --git a/Telegram/SourceFiles/window/window_main_menu.cpp b/Telegram/SourceFiles/window/window_main_menu.cpp
-index 8e06f6541..94ec7fe2c 100644
---- a/Telegram/SourceFiles/window/window_main_menu.cpp
-+++ b/Telegram/SourceFiles/window/window_main_menu.cpp
-@@ -754,10 +754,7 @@ void MainMenu::setupMenu() {
- 		addBadgedAction(
- 			tr::lng_wallet_menu(),
- 			{ &st::walletMenuIcon },
--			session->appConfig().value(
--			) | rpl::map([=] {
--				return session->appConfig().walletAvailable();
--			}) | rpl::distinct_until_changed(),
-+			rpl::single(false), // telegram-custom: no Money entry
- 			QDate(2026, 10, 9),
- 			14
- 		)->setClickedCallback([=] {
 -- 
 2.56.1
 
