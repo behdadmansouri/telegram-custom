@@ -15,12 +15,12 @@ it back. Stored device-wide in CustomSettings.
  4 files changed, 52 insertions(+), 11 deletions(-)
 
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java b/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java
-index 5014cc5..356a292 100644
+index a5be554..535448b 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java
-@@ -129,4 +129,25 @@ public class CustomSettings {
+@@ -33,4 +33,25 @@ public class CustomSettings {
          }
-         return true;
+         prefs().edit().putStringSet(hiddenCountersKey(account), set).apply();
      }
 +
 +    // Gallery folders (MediaStore bucket ids) left out of "All media" /

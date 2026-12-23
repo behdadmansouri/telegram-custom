@@ -1,0 +1,189 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: telegram-custom <telegram-custom@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 09:48:05 -0500
+Subject: [PATCH] Premium and extras page
+
+Settings shows one row, Premium & extras, in place of the stock Premium, Stars,
+Gram, Business and gift rows. Its page lists those rows under stock's own
+conditions and adds two switches, Money (Wallet) and News (stored by patch
+0011). Both apply at once.
+---
+ .../telegram/ui/PremiumExtrasActivity.java    | 127 ++++++++++++++++++
+ .../org/telegram/ui/SettingsActivity.java     |  13 ++
+ 2 files changed, 140 insertions(+)
+ create mode 100644 TMessagesProj/src/main/java/org/telegram/ui/PremiumExtrasActivity.java
+
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/PremiumExtrasActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/PremiumExtrasActivity.java
+new file mode 100644
+index 0000000..41e8649
+--- /dev/null
++++ b/TMessagesProj/src/main/java/org/telegram/ui/PremiumExtrasActivity.java
+@@ -0,0 +1,127 @@
++package org.telegram.ui;
++
++import android.content.Context;
++import android.view.View;
++
++import org.telegram.messenger.BirthdayController;
++import org.telegram.messenger.CustomSettings;
++import org.telegram.messenger.NotificationCenter;
++import org.telegram.ui.Components.RecyclerListView;
++import org.telegram.ui.Components.UItem;
++import org.telegram.ui.Components.UniversalAdapter;
++import org.telegram.ui.Components.UniversalFragment;
++import org.telegram.ui.Gifts.GiftRecipientSheet;
++import org.telegram.ui.Stars.StarsIntroActivity;
++import org.telegram.ui.TON.TONIntroActivity;
++
++import java.util.ArrayList;
++
++// telegram-custom: Settings -> Premium & extras. The stock Premium, Stars,
++// Gram, Business and gift rows, built by SettingsActivity.fillExtraItems under
++// stock's own conditions, then the switches for Money and News.
++public class PremiumExtrasActivity extends UniversalFragment implements NotificationCenter.NotificationCenterDelegate {
++
++    private static final int ID_MONEY = 1, ID_NEWS = 2;
++
++    private final SettingsActivity settings;
++
++    public PremiumExtrasActivity(SettingsActivity settings) {
++        this.settings = settings;
++    }
++
++    @Override
++    public boolean onFragmentCreate() {
++        getNotificationCenter().addObserver(this, NotificationCenter.starBalanceUpdated);
++        return super.onFragmentCreate();
++    }
++
++    @Override
++    public void onFragmentDestroy() {
++        getNotificationCenter().removeObserver(this, NotificationCenter.starBalanceUpdated);
++        super.onFragmentDestroy();
++    }
++
++    @Override
++    public void didReceivedNotification(int id, int account, Object... args) {
++        if (id == NotificationCenter.starBalanceUpdated && listView != null) {
++            listView.adapter.update(true);
++        }
++    }
++
++    @Override
++    protected boolean useSimpleActionBar() {
++        return true;
++    }
++
++    @Override
++    public View createView(Context context) {
++        setHasOwnBackground(true);
++        fragmentView = super.createView(context);
++        listView.setSections();
++        listView.setSectionsDrawBackground(true);
++        return fragmentView;
++    }
++
++    @Override
++    protected RecyclerListView getListViewForSimpleGlass() {
++        return listView;
++    }
++
++    @Override
++    public boolean isSupportEdgeToEdge() {
++        return true;
++    }
++
++    @Override
++    protected CharSequence getTitle() {
++        return "Premium & extras";
++    }
++
++    @Override
++    protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
++        settings.fillExtraItems(items);
++        if (!items.isEmpty()) {
++            items.add(UItem.asShadow(null));
++        }
++        items.add(UItem.asHeader("Show in the app"));
++        items.add(UItem.asCheck(ID_MONEY, "Money (Wallet)").setChecked(CustomSettings.isWalletShown()));
++        items.add(UItem.asCheck(ID_NEWS, "News").setChecked(CustomSettings.isNewsShown()));
++        items.add(UItem.asShadow("Money is its row in Settings, News is its tab. Each appears only if Telegram offers it to your account. Changes apply at once."));
++    }
++
++    @Override
++    protected void onClick(UItem item, View view, int position, float x, float y) {
++        switch (item.id) {
++            case ID_MONEY: // Settings rebuilds its list when you go back to it
++                CustomSettings.setWalletShown(!CustomSettings.isWalletShown());
++                listView.adapter.update(true);
++                break;
++            case ID_NEWS: // the main tabs follow this notification, as when the server turns News on or off
++                CustomSettings.setNewsShown(!CustomSettings.isNewsShown());
++                listView.adapter.update(true);
++                getNotificationCenter().postNotificationName(NotificationCenter.appConfigUpdated);
++                break;
++            // the stock rows, by their ids in SettingsActivity
++            case 11:
++                presentFragment(new PremiumPreviewFragment("settings"));
++                break;
++            case 12:
++                presentFragment(new StarsIntroActivity());
++                break;
++            case 13:
++                presentFragment(new TONIntroActivity());
++                break;
++            case 15:
++                presentFragment(new PremiumPreviewFragment(PremiumPreviewFragment.FEATURES_BUSINESS, "settings"));
++                break;
++            case 16:
++                GiftRecipientSheet.open(BirthdayController.getInstance(currentAccount).getState());
++                break;
++        }
++    }
++
++    @Override
++    protected boolean onLongClick(UItem item, View view, int position, float x, float y) {
++        return false;
++    }
++}
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
+index 366d9ed..cbff138 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
+@@ -813,6 +813,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+             items.add(UItem.asShadow(null));
+         }
+ 
++        items.add(SettingCell.Factory.of(103, 0xFFB659FF, 0xFF617CFF, R.drawable.settings_premium, "Premium & extras", "Stars, Business, gifts, Money and News")); // telegram-custom
++        fillHelpItems(items);
++    }
++
++    // telegram-custom: the stock rows from here on are listed by PremiumExtrasActivity
++    void fillExtraItems(ArrayList<UItem> items) {
+         if (!getMessagesController().premiumFeaturesBlocked()) {
+             items.add(SettingCell.Factory.of(11, 0xFFB659FF, 0xFF617CFF, R.drawable.settings_premium, getString(R.string.TelegramPremium)));
+         }
+@@ -833,6 +839,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+         if (!getMessagesController().premiumPurchaseBlocked()) {
+             items.add(SettingCell.Factory.of(16, 0xFFF38B31, 0xFFE26314, R.drawable.settings_gift, getString(R.string.SendAGift)));
+         }
++    }
++
++    // telegram-custom: the rest of the stock list
++    private void fillHelpItems(ArrayList<UItem> items) {
+         if (items.get(items.size() - 1).viewType != UniversalAdapter.VIEW_TYPE_SHADOW)
+             items.add(UItem.asShadow(null));
+ 
+@@ -960,6 +970,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+                 GiftRecipientSheet.open(BirthdayController.getInstance(UserConfig.selectedAccount).getState());
+                 break;
+ 
++            case 103: // telegram-custom
++                presentSettingFragment(new PremiumExtrasActivity(this));
++                break;
+             case 17:
+                 showDialog(AlertsCreator.createSupportAlert(this, resourceProvider));
+                 break;
+-- 
+2.56.1
+

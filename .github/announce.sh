@@ -58,7 +58,7 @@ reply=$(mktemp)
 # a bare number gets the -100 a channel id starts with.
 chat=$(tr -d '[:space:]"' <<<"$TELEGRAM_CHANNEL_ID")
 chat=${chat#http*://}; chat=${chat#t.me/}; chat=${chat%/}
-if [[ $chat == c/* ]]; then chat=${chat#c/}; chat=${chat%%/*}; fi
+chat=${chat#c/}; chat=${chat%%/*}   # a link to a post: t.me/c/<id>/<post>, t.me/<name>/<post>
 if [[ $chat =~ ^[0-9]+$ ]]; then
     [[ $chat == 100?????????? ]] && chat=-$chat || chat=-100$chat
 elif [[ $chat =~ ^[A-Za-z] ]]; then

@@ -39,6 +39,8 @@
 6. **Send and move to trash:** pick photos → long-press send → **Send and move to trash**. After
    everything has uploaded, Android asks once to move the originals to its trash. Nothing is touched
    if any send fails. Android 11+.
+7. **Hide Money or News:** Settings → **Premium & extras** → "Show in the app". Both are on by default and
+   change at once. Telegram Premium, Stars, Business and Send a Gift are on the same page.
 
 ## 🔁 updating from upstream
 Automatic: the **upstream** workflow runs daily (Actions → upstream → Run workflow to run it now). A
@@ -58,8 +60,8 @@ link, with what changed since the last release). Until both secrets exist the st
 notice and releases still publish. Setup:
 1. @BotFather → `/newbot` → keep the token it shows.
 2. Channel → Administrators → Add admin → the bot, with "Post messages".
-3. The channel id: a public channel is `@name` (plain `@`). A private one: forward any post from it
-   to @userinfobot, which replies with the id (`-100…`, minus sign included).
+3. The channel id: copy the link of any post in the channel (right-click it → Copy Message Link) and use that
+   link as it is. It works for a public and a private channel; `@name` and `-100…` work too.
 4. `gh secret set TELEGRAM_BOT_TOKEN -R behdadmansouri/telegram-custom` (paste at the prompt, so
    it stays out of shell history), then the same for `TELEGRAM_CHANNEL_ID`.
 5. Check it without a build: Actions → **announce** → Run workflow; it re-posts the newest release.
