@@ -16,10 +16,10 @@ patch 0013. The AI rewrite button is always hidden.
  5 files changed, 25 insertions(+), 3 deletions(-)
 
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java b/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java
-index 76f61e4..220ff12 100644
+index 594f1a5..03ae54f 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java
-@@ -194,4 +194,22 @@ public class CustomSettings {
+@@ -98,4 +98,22 @@ public class CustomSettings {
          }
          return captions.size() >= 2;
      }
@@ -88,7 +88,7 @@ index b0057d6..f8729bd 100644
          if (shownAiButton == show) return;
          if (show) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
-index bb1e3fd..366d9ed 100644
+index 504d2ec..904fec1 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
 @@ -788,7 +788,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
@@ -101,8 +101,8 @@ index bb1e3fd..366d9ed 100644
              final GramWallet wallet = GramWallet.getInstance(currentAccount);
              items.add(SettingCell.Factory.of(25, 0, 0, Theme.isCurrentThemeDark() ? R.drawable.settings_wallet_dark : R.drawable.settings_wallet, TextCell.applyNewSpanTimed(getString(R.string.WalletAttachMoney), 1790679020), null, wallet.getBalance() > 0 ? GramWallet.formatGrams(wallet.getBalance()) : null));
              items.add(UItem.asShadow(null));
-@@ -806,7 +807,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
-         items.add(SettingCell.Factory.of(100, IconBackgroundColors.PURPLE.top, IconBackgroundColors.PURPLE.bottom, R.drawable.msg_stories_stealth, "Ghost mode", "No read receipts, typing or online status", org.telegram.messenger.CustomSettings.isGhostMode() ? "On" : "Off")); // telegram-custom
+@@ -805,7 +806,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+         items.add(SettingCell.Factory.of(10, IconBackgroundColors.PURPLE.top, IconBackgroundColors.PURPLE.bottom, R.drawable.settings_language, getString(R.string.SettingsLanguage), LocaleController.getCurrentLanguageName()));
  
          items.add(UItem.asShadow(null));
 -        if (!walletAbove && getMessagesController().config.walletAvailable.get()) {
