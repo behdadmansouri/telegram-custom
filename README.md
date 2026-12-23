@@ -26,7 +26,6 @@ published there with its checksum and the patch list (with line counts) it was b
 | No ads (sponsored messages, search ads, promoted chat) | ✓ | ✓ |
 | Premium-only custom emoji hidden instead of shown locked | ✓ | ✓ |
 | Hide the unread counter of chosen folders (long-press / right-click the folder tab) | ✓ | ✓ |
-| Ghost mode: no read receipts, typing status or online status | | ✓ |
 | Notifications without the built-in few-second delay | | ✓ |
 | Hide gallery folders (e.g. Documents) from "All media" in the picker | ✓ | |
 | Send and move to trash: originals go to the system trash once uploaded | ✓ | |
@@ -74,8 +73,6 @@ signing key and its own `api_id` (see [`android/customize.sh`](android/customize
 
 - **Cloud chats are not end-to-end encrypted**, in any Telegram client: Telegram's servers hold the
   keys. Only Secret Chats (mobile) are end-to-end. No client patch changes this.
-- **Ghost mode (desktop) is best effort:** sending a message still shows you online for a moment (the server
-  decides that), and reacting to a story marks it viewed.
 - **Android has no Google push** (the push project belongs to Telegram's own app id): turn on
   Settings → Notifications → Keep-alive service and Background connection.
 - What upstream Telegram itself sends is upstream's; this project vouches for its patches only.
