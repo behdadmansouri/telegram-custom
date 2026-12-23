@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Bmans <24507877+behdadmansouri@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 06:55:21 -0500
+Subject: [PATCH] No SIM reports, no reading reports
+
+---
+ .../src/main/java/org/telegram/messenger/FeedReports.java  | 7 +++++++
+ .../telegram/messenger/simbinding/SimBindDiagnostics.java  | 1 +
+ 2 files changed, 8 insertions(+)
+
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/FeedReports.java b/TMessagesProj/src/main/java/org/telegram/messenger/FeedReports.java
+index 3f4df5c..84cef83 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/FeedReports.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/FeedReports.java
+@@ -135,6 +135,7 @@ public final class FeedReports {
+         }
+ 
+         @Override public void add(FeedTelemetry.Metric metric) {
++            if (true) return; // telegram-custom: no reading times to the server
+             metric.eventTime = now(account);
+             if (pending.isEmpty()) AndroidUtilities.runOnUIThread(flush, 1000);
+             pending.add(metric);
+@@ -217,6 +218,7 @@ public final class FeedReports {
+     }
+ 
+     private static void enqueue(String owner, FeedTelemetry.Event event) {
++        if (!event.isCall()) return; // telegram-custom: only a like or a dislike goes out, no taps, opens or views
+         if (owner != null) queue.postRunnable(() -> outbox(owner).enqueue(event));
+     }
+ 
+@@ -244,6 +246,7 @@ public final class FeedReports {
+     }
+ 
+     public static void hold(int account, FeedTelemetry.Event event, String url) {
++        if (!event.isCall()) return; // telegram-custom: as enqueue
+         ivEvent = url != null ? event : null;
+         ivUrl = url;
+         String owner = owner(account);
+@@ -356,6 +359,10 @@ public final class FeedReports {
+         @Override public void log(String text) {}
+ 
+         @Override public Runnable send(List<FeedTelemetry.Event> batch, FeedTelemetry.Outbox.Done done) {
++            if (!batch.get(0).isCall()) { // telegram-custom: reports an earlier build left in the outbox are dropped
++                queue.postRunnable(() -> done.done(FeedTelemetry.Outbox.DENIED), 0);
++                return null;
++            }
+             int account = -1; // the slot the user is signed in to now (none: kept, up to the hour)
+             for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) if (owner.equals(owner(a))) account = a;
+             if (account < 0) {
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/simbinding/SimBindDiagnostics.java b/TMessagesProj/src/main/java/org/telegram/messenger/simbinding/SimBindDiagnostics.java
+index 448bae5..f9bf460 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/simbinding/SimBindDiagnostics.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/simbinding/SimBindDiagnostics.java
+@@ -81,6 +81,7 @@ final class SimBindDiagnostics {
+ 
+     /** sim_bind_diagnostics of help.getAppConfig; may be read from any thread. */
+     boolean isEnabled() {
++        if (true) return false; // telegram-custom: no SIM reports, whatever the server asks for
+         return MessagesController.getInstance(account).config.simBindDiagnostics.get();
+     }
+ 
+-- 
+2.56.1
+
