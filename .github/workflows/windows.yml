@@ -130,7 +130,7 @@ jobs:
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
         run: |
           if "%TG_API_ID%"=="" (echo ::error::secret TG_API_ID is not set& exit /b 1)
-          cd /d C:\TBuild\tdesktop\Telegram
+          cd /d %TBUILD%\tdesktop\Telegram
           python configure.py "-GNinja Multi-Config" ^
             -D CMAKE_CONFIGURATION_TYPES=Release ^
             -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT= ^
@@ -141,22 +141,22 @@ jobs:
 
       - name: Build
         shell: cmd
-        run: cmake --build C:\TBuild\tdesktop\out --config Release --target Telegram --parallel %NUMBER_OF_PROCESSORS%
+        run: cmake --build %TBUILD%\tdesktop\out --config Release --target Telegram --parallel %NUMBER_OF_PROCESSORS%
 
       - name: Installer and portable zip
         shell: pwsh
         run: |
-          $release = 'C:\TBuild\tdesktop\out\Release'
+          $release = "$env:TBUILD\tdesktop\out\Release"
           if (Test-Path "$release\Updater.exe") { throw 'Updater.exe was built: the auto updater is not disabled' }
-          $dist = 'C:\TBuild\dist\Telegram Custom'
+          $dist = "$env:TBUILD\dist\Telegram Custom"
           $null = New-Item -ItemType Directory -Force "$dist\modules\x64\d3d", out
           Copy-Item "$release\Telegram.exe" "$dist\TelegramCustom.exe"
           Copy-Item "$release\modules\x64\TelegramWidgetHelper.exe" "$dist\modules\x64\"
           Copy-Item "$release\modules\x64\d3d\d3dcompiler_47.dll" "$dist\modules\x64\d3d\"
-          Copy-Item C:\TBuild\tdesktop\LICENSE "$dist\LICENSE.txt"
+          Copy-Item "$env:TBUILD\tdesktop\LICENSE" "$dist\LICENSE.txt"
           (Get-Item "$dist\TelegramCustom.exe").VersionInfo | Format-List ProductName, FileDescription, CompanyName, FileVersion
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=${{ needs.source.outputs.version }}" `
-            "/DBuild=b$env:GITHUB_RUN_NUMBER" "/DDist=$dist" /DTree=C:\TBuild\tdesktop "/DOut=$PWD\out" "/DOutName=$env:NAME-setup" `
+            "/DBuild=b$env:GITHUB_RUN_NUMBER" "/DDist=$dist" "/DTree=$env:TBUILD\tdesktop" "/DOut=$PWD\out" "/DOutName=$env:NAME-setup" `
             desktop\windows\setup.iss
           if ($LASTEXITCODE) { throw 'Inno Setup failed' }
           & "$env:ProgramFiles\7-Zip\7z.exe" a -tzip -mx=9 -bso0 "out\$env:NAME-portable.zip" $dist
