@@ -9,7 +9,7 @@ on:
   push:
     branches: [main]
     # the laptop-side scripts don't change the app
-    paths: ['desktop/**', '!desktop/install.sh', '!desktop/auto-update.sh', '.github/workflows/desktop.yml']
+    paths: ['desktop/**', 'cards/**', '!desktop/install.sh', '!desktop/auto-update.sh', '.github/workflows/desktop.yml']
 
 jobs:
   build:

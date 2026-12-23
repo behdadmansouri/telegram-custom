@@ -14,3 +14,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash .github/patch-lint.sh
+      # Every patch has a card on the in-app "What's custom" page.
+      - run: python3 cards/build.py check

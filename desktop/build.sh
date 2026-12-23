@@ -104,6 +104,12 @@ if [[ ${1:-} == --tree ]]; then
     echo "patched tree: $tree (branch custom; tag upstream = stock)"
     exit 0
 fi
+# The "What's custom" page (patch 0014) reads its cards from cards/, so the texts
+# have one home for both apps. Its "before" logo is the stock one: copied here,
+# ahead of the recolouring.
+res=$tree/Telegram/Resources
+python3 "$root/cards/build.py" desktop "$res/custom/whats-custom.json"
+cp "$res/art/logo_256_no_margin.png" "$res/custom/telegram-logo.png"
 # Purple logo: generated from the stock PNGs, committed so the tree stays clean.
 python3 "$here/purple.py" "$tree"
 # Build label after the version text (patch 0007): b<CI run number>, "dev"
@@ -114,7 +120,8 @@ about=$tree/Telegram/SourceFiles/boxes/about_box.cpp
 grep -q 'kCustomBuild = "dev";' "$about" || { echo "error: kCustomBuild placeholder not found in $about" >&2; exit 1; }
 sed -i "s/kCustomBuild = \"dev\";/kCustomBuild = \"$label\";/" "$about"
 echo "build label: $label"
-git -C "$tree" -c user.name=custom -c user.email=custom@localhost commit -qam "generated: purple icons, build label"
+git -C "$tree" add Telegram/Resources/custom
+git -C "$tree" -c user.name=custom -c user.email=custom@localhost commit -qam "generated: cards, purple icons, build label"
 
 # ccache when present (CI always has it).
 launcher=()

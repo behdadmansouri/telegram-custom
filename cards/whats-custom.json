@@ -1,0 +1,174 @@
+{
+  "about": [
+    "The cards of the in-app page \"What's custom\", for both apps. This file is the only home of the texts.",
+    "cards/build.py turns it into one flat file per platform and leaves out a card whose patch is not in that platform's patches/ folder.",
+    "A new patch needs a card here (patch-lint fails without one): copy an entry, set patch.<platform> to the start of the patch file name after its number.",
+    "Any text may be one string, or {\"android\": ..., \"desktop\": ...} when the platforms differ.",
+    "stock / ours: what is drawn on the icon before and after. badge:N = counter, sub:<icon> = small second icon, strike = crossed out, label:<text> = the line under it. {version} and {build} are filled in by the app.",
+    "toggle: a switch the app knows by that name. open: a place the app knows by that name, shown as a \"Show me\" button. hint: what to do there."
+  ],
+  "cards": [
+    {
+      "id": "no-ads",
+      "patch": {"android": "No-ads", "desktop": "No-ads"},
+      "title": "No ads",
+      "line": "Sponsored messages, search ads, promoted chats and ads in the News feed are gone.",
+      "icon": "channel",
+      "stock": ["label:Sponsored"],
+      "ours": ["strike", "label:Sponsored"]
+    },
+    {
+      "id": "locked-emoji",
+      "patch": {"android": "Hide-premium-custom-emoji", "desktop": "Hide-premium-custom-emoji"},
+      "title": "Locked emoji hidden",
+      "line": "Without Premium, the emoji panel shows only the emoji you can send.",
+      "icon": "emoji",
+      "stock": ["sub:lock", "label:shown locked"],
+      "ours": ["label:sendable only"],
+      "open": "saved",
+      "hint": "Open the emoji panel"
+    },
+    {
+      "id": "folder-counters",
+      "patch": {"android": "Per-folder-unread-counter", "desktop": "Per-folder-unread-counter"},
+      "title": "Folder counters",
+      "line": {
+        "android": "Hide the unread counter of the folders you choose: long-press a folder tab.",
+        "desktop": "Hide the unread counter of the folders you choose: right-click a folder tab."
+      },
+      "icon": "read",
+      "stock": ["badge:48", "label:always counts"],
+      "ours": ["label:quiet folder"]
+    },
+    {
+      "id": "ghost-mode",
+      "patch": {"android": "Ghost-mode", "desktop": "Ghost-mode"},
+      "title": "Ghost mode",
+      "line": "No read receipts, typing status or online status. Sending a message still shows you online for a moment.",
+      "icon": "stealth",
+      "stock": ["label:online, read"],
+      "ours": ["label:offline, unread"],
+      "toggle": "ghostMode"
+    },
+    {
+      "id": "gallery-folders",
+      "patch": {"android": "Hide-gallery-folders"},
+      "title": "Gallery folders",
+      "line": "Keep folders such as Documents out of All media: long-press a folder in the album menu.",
+      "icon": "image",
+      "stock": ["sub:file", "label:every folder"],
+      "ours": ["label:photos only"],
+      "open": "attach",
+      "hint": "Long-press a folder in the album menu"
+    },
+    {
+      "id": "send-and-trash",
+      "patch": {"android": "Send-and-move-to-trash", "desktop": "Send-and-move-to-trash"},
+      "title": "Send and trash",
+      "line": "Send files and move the originals to the system trash once they are uploaded.",
+      "icon": "send",
+      "stock": ["label:originals stay"],
+      "ours": ["sub:delete", "label:originals to trash"]
+    },
+    {
+      "id": "instant-notifications",
+      "patch": {"desktop": "No-notification-delay"},
+      "title": "Instant notifications",
+      "line": "No waiting to see if you read it on another device. Turn it off if you get a second ping for messages already read on the phone.",
+      "icon": "notifications",
+      "stock": ["label:seconds later"],
+      "ours": ["label:at once"],
+      "toggle": "notifyWithoutDelay"
+    },
+    {
+      "id": "own-app-id",
+      "patch": {"desktop": "Own-Linux-app-id"},
+      "title": "Own app and icon",
+      "line": "Runs next to the official Telegram, with its own window group and icon.",
+      "icon": "logo",
+      "stock": ["label:Telegram"],
+      "ours": ["label:TG Custom"]
+    },
+    {
+      "id": "build-number",
+      "patch": {"android": "Build-number", "desktop": "Build-number"},
+      "title": "Build number",
+      "line": "The version text ends with the number of our build, the same as on the download page.",
+      "icon": "info",
+      "stock": ["label:{version}"],
+      "ours": ["label:{build}"],
+      "open": "about"
+    },
+    {
+      "id": "captions-kept",
+      "patch": {"android": "Send-captioned-photos-separately"},
+      "title": "Captions kept",
+      "line": "Photos with different captions go out one by one, not as an album that hides the captions.",
+      "icon": "photo_set",
+      "stock": ["label:0 of 3 captions"],
+      "ours": ["label:3 of 3 captions"],
+      "toggle": "autoUngroupCaptioned"
+    },
+    {
+      "id": "eight-accounts",
+      "patch": {"android": "Eight-accounts", "desktop": "Eight-accounts"},
+      "title": "8 accounts",
+      "line": "Log in to up to eight accounts without Premium. Always on, so none of them gets locked out.",
+      "icon": "user",
+      "stock": ["badge:3"],
+      "ours": ["badge:8"]
+    },
+    {
+      "id": "media-trust",
+      "patch": {"android": "Media-trust", "desktop": "Trust-model"},
+      "title": "Media trust",
+      "line": {
+        "android": "In chats you have not come to trust, media waits for a tap and calls stay on Telegram's relay.",
+        "desktop": "In chats you have not come to trust, media waits for a click and calls stay on Telegram's relay."
+      },
+      "icon": "image",
+      "stock": ["label:loads by itself"],
+      "ours": ["sub:lock", {"android": "label:tap to load", "desktop": "label:click to load"}],
+      "open": "trust"
+    },
+    {
+      "id": "no-reading-reports",
+      "patch": {"android": "No-SIM-reports-no-reading-reports", "desktop": "No-reading-reports"},
+      "title": "No reading reports",
+      "line": "Telegram is not told how long you looked at a channel post or what you opened in it.",
+      "icon": "stats",
+      "stock": ["label:reported"],
+      "ours": ["strike", "label:not sent"]
+    },
+    {
+      "id": "no-sim-reports",
+      "patch": {"android": "No-SIM-reports-no-reading-reports"},
+      "title": "No SIM reports",
+      "line": "Carrier, country and SIM state stay on the phone, whatever the server asks for.",
+      "icon": "phone",
+      "stock": ["label:reported"],
+      "ours": ["strike", "label:not sent"]
+    },
+    {
+      "id": "no-money-no-ai",
+      "patch": {"android": "Hide-the-Wallet-row", "desktop": "Hide-the-Money-menu-entry"},
+      "title": "No Money, no AI button",
+      "line": {
+        "android": "The Wallet row and the AI rewrite button are hidden, and no chat rewrites your text by itself.",
+        "desktop": "The Money menu entry and the AI rewrite button are hidden, and no chat rewrites your text by itself."
+      },
+      "icon": "payment",
+      "stock": ["label:in the menu"],
+      "ours": ["strike", "label:hidden"]
+    },
+    {
+      "id": "widgets-wait",
+      "patch": {"android": "Message-widgets-run-only", "desktop": "Message-widgets-run-only"},
+      "title": {"android": "Widgets wait for a tap", "desktop": "Widgets wait for a click"},
+      "line": "Small programs that bots put in a chat do nothing until you start them.",
+      "icon": "bot",
+      "stock": ["label:runs by itself"],
+      "ours": ["sub:lock", {"android": "label:tap to run", "desktop": "label:click to run"}]
+    }
+  ]
+}
