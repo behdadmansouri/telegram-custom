@@ -57,20 +57,31 @@ timer.daemon = True
 timer.start()
 
 current, started, times = None, 0.0, []
-for line in child.stdout:
-    sys.stdout.buffer.write(line)
-    sys.stdout.buffer.flush()
-    found = STAGE.match(line)
-    if not found or stopped.is_set():
-        continue
-    if current:
-        times.append((current[1], minutes() - started))
-        current = None
-    if line.rstrip().endswith(b"BUILDING:"):
-        current, started = (found[3].decode(), found[4].decode()), minutes()
-        if started >= args.soft:
-            stop(f"not starting {current[1]} this late")
+
+
+def follow():
+    global current, started
+    for line in child.stdout:
+        sys.stdout.buffer.write(line)
+        sys.stdout.buffer.flush()
+        found = STAGE.match(line)
+        if not found or stopped.is_set():
+            continue
+        if current:
+            times.append((current[1], minutes() - started))
+            current = None
+        if line.rstrip().endswith(b"BUILDING:"):
+            current, started = (found[3].decode(), found[4].decode()), minutes()
+            if started >= args.soft:
+                stop(f"not starting {current[1]} this late")
+
+
+# Wait for prepare.py itself, not for the end of its output: daemons the builds
+# leave behind (gpg-agent, mspdbsrv) hold the pipe open for hours.
+reader = threading.Thread(target=follow, daemon=True)
+reader.start()
 code = child.wait()
+reader.join(timeout=15)
 timer.cancel()
 
 if current and not stopped.is_set() and code == 0:
@@ -86,4 +97,5 @@ for name, took in sorted(times, key=lambda item: -item[1]):
 if output := os.environ.get("GITHUB_OUTPUT"):
     with open(output, "a") as file:
         file.write(f"done={'true' if done else 'false'}\nbuilt={len(times)}\n")
-sys.exit(0 if done or stopped.is_set() else 1)
+sys.stdout.flush()
+os._exit(0 if done or stopped.is_set() else 1)  # the reader may still be blocked
