@@ -15,6 +15,8 @@
 | desktop/install.sh | install or update from the newest Release (`--release`), a branch run (`--from-ci`), `--rollback` | 2026-09-23 |
 | desktop/purple.py | recolors the logo PNGs purple at build time (called by build.sh) | 2026-09-23 |
 | desktop/patches/ | desktop patch series (`git format-patch` output) | 2026-09-23 |
+| cards/whats-custom.json | the cards of the What's custom page, texts and drawings, for both apps | 2026-12-23 |
+| cards/build.py | writes one platform's card list at build time; `check` fails when a patch has no card | 2026-12-23 |
 | android/UPSTREAM | pinned DrKLO/Telegram commit | 2026-09-23 |
 | android/customize.sh | package id, label, arm64, signing, api_id, patches onto a DrKLO checkout | 2026-09-23 |
 | android/patches/ | Android patch series | 2026-09-23 |
@@ -30,7 +32,5 @@
 | .github/whats-custom-sheet.py | draws a mock-up of the desktop What's custom page from the card file and a patched tdesktop tree | 2026-10-25 |
 | .github/media-callers.sh | trust-model caller guard: fails CI on a new upstream caller file of a gated media function, warns on count changes (`update` after reading new callers) | 2026-10-25 |
 | .github/media-callers.txt | its table: platform, pattern, file, count on stock upstream | 2026-10-25 |
-| cards/whats-custom.json | the cards of the What's custom page, texts and drawings, for both apps | 2026-12-23 |
-| cards/build.py | writes one platform's card list at build time; `check` fails when a patch has no card | 2026-12-23 |
 | desktop/tests/trust_rules_test.cpp | unit test of the desktop trust rule table, run by CI against the patched tree | 2026-10-25 |
 | .github/workflows/patch-lint.yml | runs patch-lint on every push (README badge) | 2026-09-26 |
