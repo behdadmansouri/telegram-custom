@@ -14,6 +14,9 @@
 | desktop/build.sh | fetch, patch, build (CI); `--tree` = patched source only, for writing a patch | 2026-09-23 |
 | desktop/install.sh | install or update from the newest Release (`--release`), a branch run (`--from-ci`), `--rollback` | 2026-09-23 |
 | desktop/purple.py | recolors the logo PNGs purple at build time (called by build.sh) | 2026-09-23 |
+| desktop/windows/ | Windows build: `tree.sh` (source archive), `prepare-libs.py` (libraries within a job's time limit), `setup.iss` (installer), `smoke.ps1` (CI install test) | 2026-12-23 |
+| .github/workflows/windows.yml | CI build of the Windows installer and portable zip (artifact; on `main` also a Release) | 2026-12-23 |
+| .github/actions/windows-libs/ | shared steps of the Windows jobs: disk, compiler, cached libraries | 2026-12-23 |
 | desktop/patches/ | desktop patch series (`git format-patch` output) | 2026-09-23 |
 | android/UPSTREAM | pinned DrKLO/Telegram commit | 2026-09-23 |
 | android/customize.sh | package id, label, arm64, signing, api_id, patches onto a DrKLO checkout | 2026-09-23 |

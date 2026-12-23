@@ -4,7 +4,7 @@
 [![desktop](https://github.com/behdadmansouri/telegram-custom/actions/workflows/desktop.yml/badge.svg?branch=main)](https://github.com/behdadmansouri/telegram-custom/actions/workflows/desktop.yml)
 [![patch-lint](https://github.com/behdadmansouri/telegram-custom/actions/workflows/patch-lint.yml/badge.svg)](https://github.com/behdadmansouri/telegram-custom/actions/workflows/patch-lint.yml)
 
-Official Telegram, for Android and Linux desktop, plus a handful of small patches. Not a fork: every
+Official Telegram, for Android, Linux desktop and Windows, plus a handful of small patches. Not a fork: every
 build starts from an untouched upstream release and applies the files in
 [`android/patches/`](android/patches) or [`desktop/patches/`](desktop/patches). Those files are the
 entire difference, a few hundred added lines per platform, and you can read them in one sitting.
@@ -18,10 +18,33 @@ published there with its checksum and the patch list (with line counts) it was b
 
 - **Android** (arm64): installs next to the official app as **TG Custom**, with its own login.
 - **Desktop** (Manjaro / Arch only: it links against their system libraries): see [USAGE.md](USAGE.md).
+- **Windows** (64-bit): newest "Windows" release, the file ending in `-setup.exe`. See below.
+
+### 🪟 Windows
+
+1. Download `Telegram-Custom-…-windows-x64-setup.exe` and open it. No administrator password is needed.
+2. Windows will probably show a blue "Windows protected your PC" window with "Unknown publisher". That is
+   expected: the file is not signed, because a signing certificate costs money every year. The warning
+   means Windows does not know the file. It does not say the file is safe, so check it first (step 3).
+3. **Check the file.** In the Start menu open PowerShell and run
+   ```powershell
+   Get-FileHash "$HOME\Downloads\Telegram-Custom-*-setup.exe"
+   ```
+   The long code must be the same as the SHA-256 on the release page (capitals don't matter). For stronger proof that
+   GitHub built it from this repository, install [GitHub CLI](https://cli.github.com) and use the
+   `gh attestation verify` command under "don't trust, verify" with this file.
+   If either check fails, delete the file.
+4. If it matches, choose **More info → Run anyway** in the blue window and follow the installer. If your
+   antivirus blocks the file, leave the antivirus on and skip this app.
+5. Open **Telegram Custom** (purple icon) from the Start menu and log in. It sits next to the official
+   Telegram with its own login and its own data; the official one is not changed.
+
+Without installing: unpack `…-portable.zip` anywhere and open `TelegramCustom.exe`; its data stays in that
+folder. The app does not update itself: for a new version, run the newer installer over the old one.
 
 ## ✨ what the patches do
 
-| | Android | Desktop |
+| | Android | Desktop (Linux, Windows) |
 |---|---|---|
 | No ads (sponsored messages, search ads, promoted chat) | ✓ | ✓ |
 | Premium-only custom emoji hidden instead of shown locked | ✓ | ✓ |

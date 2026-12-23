@@ -19,6 +19,22 @@
 7. **Ghost mode:** ☰ menu → Ghost mode. **Folder counter:** right-click a folder tab → Hide/Show unread counter.
 8. **Media trust:** chat ⋮ menu → the trust line (state first, then the action, e.g. "Untrusted · Trust this chat"). Numbers and switches: Settings → Advanced → Automatic media download → Media trust.
 
+## 🪟 windows
+1. **Install:** Releases page → newest "Windows" release → `…-windows-x64-setup.exe`. Per user, no
+   administrator rights. It is not signed, so SmartScreen warns: check the SHA-256 against the release
+   page first (`Get-FileHash <file>` in PowerShell), or `gh attestation verify <file> -R behdadmansouri/telegram-custom`,
+   then More info → Run anyway. Portable: unpack the `.zip`, open `TelegramCustom.exe`.
+2. **Update:** run the newer installer over the old one; login and settings stay. The built-in updater is
+   compiled out, since it would install the official app.
+3. **Data:** `%APPDATA%\Telegram Custom` (portable: the unpacked folder). The official client's
+   `%APPDATA%\Telegram Desktop` is never used. Uninstalling removes our folder with the login in it.
+4. **`tg://` links** stay with the official app when it is installed. To switch: Windows Settings → Apps →
+   Default apps → Telegram Custom.
+5. **Build:** a push to `main` touching `desktop/` runs the **windows** workflow. The first run, and one after
+   upstream changes its libraries, takes many hours; if it ends with "libraries are not finished", rerun it and it
+   carries on. GitHub drops the library cache after 7 days without a build, and `main` cannot see the cache of a
+   feature branch; in both cases the libraries are built again.
+
 ## 📱 android
 1. **Download:** the repo's **Releases** page, newest "Android" release → the `.apk`. A push to
    `main` touching `android/` builds and publishes one (free: the repo is public).
