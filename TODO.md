@@ -35,4 +35,4 @@
 
 ## 📋 Backlog
 - [ ] 🤖 **Patch: no media auto-play or preview from non-contacts** `M`: for an old phone with frozen drivers, where media from strangers is the main remote route
-- [ ] 🤖 **Desktop: send and move to trash: try it, then merge** `S`: patch 0013 on `feat/desktop-send-trash`, build it from Actions → desktop; merging to `main` publishes a Release
+- [ ] 🤖 **Desktop: send and move to trash: try it, then merge** `S`: patch 0013 on `feat/desktop-send-trash`; first check that branch build [51334932402](https://github.com/behdadmansouri/telegram-custom/actions/runs/51334932402) compiled (still running 2026-12-23 08:33), then try it on a test chat; merging to `main` publishes a Release. Afterwards remove the worktree and source tree in `~/.cache/tg-send-trash`
