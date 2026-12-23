@@ -29,5 +29,7 @@ learned from AyuGram. Split out of `PC Manager ⚙️/` 2026-09-23.
 - **Secrets never in git:** signing key + passwords in `.secrets/` (gitignored, back it up: losing
   it means uninstall-to-update on the phone), copies in GitHub repo secrets. `api_id` in `.env`.
 - **Upstream updates are ours:** bump the pin in `*/UPSTREAM`, rebuild, fix patches that no longer apply.
+- **Every version bump comes with a "what's new" report, unasked** (user, 2026-12-23): (1) what upstream added that a user would notice, (2) which of it we could hide or cut and how big each patch is, (3) what other open source clients (AyuGram, Nagram, Forkgram and the like) changed that we could learn from. Dated file in `docs/archive/`, the top few in chat. Automatic bumps happen with nobody watching, so the first session after one writes the report.
+- **On every bump, search for new callers of what we block** (2026-12-23): 13.4 added ads to its new News feed that the no-ads patch missed although every patch applied. Compare `git grep` counts between the old and new upstream (`getSponsoredMessages`, read receipts, typing, online status).
 
 Navigation: [INDEX.md](INDEX.md).
