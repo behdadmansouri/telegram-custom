@@ -3,12 +3,57 @@ From: Bmans <24507877+behdadmansouri@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 06:55:21 -0500
 Subject: [PATCH] Hide the Wallet row and the AI rewrite button
 
+The Wallet row and News each follow a stored preference, both shown by default
+(stock then decides). Hiding News makes newsFeedAllowed() answer false, which
+is the one check behind its tab and its channel buttons. The switches are in
+patch 0013. The AI rewrite button is always hidden.
 ---
- .../src/main/java/org/telegram/ui/Components/AiAlways.java   | 1 +
- .../org/telegram/ui/Components/ChatActivityEnterView.java    | 3 ++-
- .../src/main/java/org/telegram/ui/SettingsActivity.java      | 5 +++--
- 3 files changed, 6 insertions(+), 3 deletions(-)
+ .../org/telegram/messenger/CustomSettings.java | 18 ++++++++++++++++++
+ .../telegram/messenger/MessagesController.java |  1 +
+ .../org/telegram/ui/Components/AiAlways.java   |  1 +
+ .../ui/Components/ChatActivityEnterView.java   |  3 ++-
+ .../java/org/telegram/ui/SettingsActivity.java |  5 +++--
+ 5 files changed, 25 insertions(+), 3 deletions(-)
 
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java b/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java
+index 76f61e4..220ff12 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java
+@@ -194,4 +194,22 @@ public class CustomSettings {
+         }
+         return captions.size() >= 2;
+     }
++
++    // Money (the Wallet row in Settings) and News (the feed's tab and its
++    // channel buttons). Shown by default, i.e. whenever stock would show them.
++    public static boolean isWalletShown() {
++        return prefs().getBoolean("showWallet", true);
++    }
++
++    public static void setWalletShown(boolean shown) {
++        prefs().edit().putBoolean("showWallet", shown).apply();
++    }
++
++    public static boolean isNewsShown() {
++        return prefs().getBoolean("showNews", true);
++    }
++
++    public static void setNewsShown(boolean shown) {
++        prefs().edit().putBoolean("showNews", shown).apply();
++    }
+ }
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java b/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
+index b8b4e72..c29f2b4 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
+@@ -22070,6 +22070,7 @@ public class MessagesController extends BaseController implements NotificationCe
+ 
+     /** The news_feed app config: the News main tab offered to this user (else Contacts, and the optional Calls tab, as before it). */
+     public boolean newsFeedAllowed() {
++        if (!CustomSettings.isNewsShown()) return false; // telegram-custom: News has a switch
+         final String v = config.newsFeed.get();
+         if (v == null) return false;
+         switch (v) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/AiAlways.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/AiAlways.java
 index 4b07e4e..4893adb 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/AiAlways.java
@@ -43,7 +88,7 @@ index b0057d6..f8729bd 100644
          if (shownAiButton == show) return;
          if (show) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
-index bb1e3fd..2010ae0 100644
+index bb1e3fd..366d9ed 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
 @@ -788,7 +788,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
@@ -51,7 +96,7 @@ index bb1e3fd..2010ae0 100644
  
          final boolean walletAbove = getConnectionsManager().getCurrentTime() - 1791538462 < 4 * 7 * 24 * 60 * 60;
 -        if (walletAbove && getMessagesController().config.walletAvailable.get()) {
-+        final boolean showWallet = false; // telegram-custom: no Wallet row
++        final boolean showWallet = org.telegram.messenger.CustomSettings.isWalletShown(); // telegram-custom: the Wallet row has a switch
 +        if (showWallet && walletAbove && getMessagesController().config.walletAvailable.get()) {
              final GramWallet wallet = GramWallet.getInstance(currentAccount);
              items.add(SettingCell.Factory.of(25, 0, 0, Theme.isCurrentThemeDark() ? R.drawable.settings_wallet_dark : R.drawable.settings_wallet, TextCell.applyNewSpanTimed(getString(R.string.WalletAttachMoney), 1790679020), null, wallet.getBalance() > 0 ? GramWallet.formatGrams(wallet.getBalance()) : null));

@@ -38,6 +38,8 @@
 6. **Send and move to trash:** pick photos → long-press send → **Send and move to trash**. After
    everything has uploaded, Android asks once to move the originals to its trash. Nothing is touched
    if any send fails. Android 11+.
+7. **Hide Money or News:** Settings → **Premium & extras** → "Show in the app". Both are on by default and
+   change at once. Telegram Premium, Stars, Business and Send a Gift are on the same page.
 
 ## 🔁 updating from upstream
 Automatic: the **upstream** workflow runs daily (Actions → upstream → Run workflow to run it now). A
