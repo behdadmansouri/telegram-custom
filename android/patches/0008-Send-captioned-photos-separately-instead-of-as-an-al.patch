@@ -23,7 +23,7 @@ default on; no settings UI yet.
  2 files changed, 39 insertions(+), 2 deletions(-)
 
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java b/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java
-index 4301002d..76f61e45 100644
+index 4301002..76f61e4 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java
 @@ -159,4 +159,39 @@ public class CustomSettings {
@@ -67,10 +67,10 @@ index 4301002d..76f61e45 100644
 +    }
  }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
-index 9dff5532..7ea10cdc 100644
+index 64cc01d..5fd7244 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
-@@ -12690,6 +12690,8 @@ public class ChatActivity extends BaseFragment implements
+@@ -13324,6 +13324,8 @@ public class ChatActivity extends BaseFragment implements
                          final HashMap<Object, Object> selectedPhotos = chatAttachAlert.getPhotoLayout().getSelectedPhotos();
                          final ArrayList<Object> selectedPhotosOrder = chatAttachAlert.getPhotoLayout().getSelectedPhotosOrder();
                          if (!selectedPhotos.isEmpty()) {
@@ -79,7 +79,7 @@ index 9dff5532..7ea10cdc 100644
                              final int albumsCount = (int) Math.ceil(selectedPhotos.size() / 10f);
                              for (int i = 0; i < albumsCount; ++i) {
                                  int count = Math.min(10, selectedPhotos.size() - (i * 10));
-@@ -12745,9 +12747,9 @@ public class ChatActivity extends BaseFragment implements
+@@ -13379,9 +13381,9 @@ public class ChatActivity extends BaseFragment implements
                                  if (editingMessageObject != null && editingMessageObject.needResendWhenEdit()) {
                                      MessageSuggestionParams params = messageSuggestionParams != null ?
                                          messageSuggestionParams : MessageSuggestionParams.of(editingMessageObject.messageOwner.suggested_post);
@@ -92,5 +92,5 @@ index 9dff5532..7ea10cdc 100644
                              }
                              afterMessageSend();
 -- 
-2.55.0
+2.56.1
 

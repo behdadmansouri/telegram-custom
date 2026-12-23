@@ -16,7 +16,7 @@ arrive. Android 11+.
 
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/SendAndTrash.java b/TMessagesProj/src/main/java/org/telegram/messenger/SendAndTrash.java
 new file mode 100644
-index 00000000..41459e69
+index 0000000..41459e6
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/SendAndTrash.java
 @@ -0,0 +1,104 @@
@@ -125,10 +125,10 @@ index 00000000..41459e69
 +    }
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlert.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlert.java
-index 8a33d8a3..d18c8127 100644
+index 464ba91..395b48f 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlert.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlert.java
-@@ -4036,6 +4036,21 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
+@@ -3979,6 +3979,21 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
                      }
                  });
              }
@@ -151,5 +151,5 @@ index 8a33d8a3..d18c8127 100644
                  ActionBarMenuSubItem item = options.add(R.drawable.menu_feature_paid, getString(R.string.PaidMediaButton), null).getLast();
                  item.setOnClickListener(v -> {
 -- 
-2.55.0
+2.56.1
 
