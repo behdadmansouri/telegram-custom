@@ -8,13 +8,14 @@ All media / All photos / All videos (every picker, stories included). The
 folder itself stays in the list, marked "hidden"; long-press again to bring
 it back. Stored device-wide in CustomSettings.
 ---
- .../telegram/messenger/CustomSettings.java    | 21 +++++++++++++++++++
- .../telegram/messenger/MediaController.java   | 21 +++++++++++--------
- .../ChatAttachAlertPhotoLayout.java           | 12 ++++++++++-
- 3 files changed, 44 insertions(+), 10 deletions(-)
+ .../telegram/messenger/CustomSettings.java    | 21 +++++++++++++++
+ .../ChatAttachAlertPhotoLayout.java           | 12 ++++++++-
+ .../utils/gallery/GallerySnapshot.java        | 27 ++++++++++++-------
+ .../telegram/utils/gallery/GalleryStore.java  |  3 ++-
+ 4 files changed, 52 insertions(+), 11 deletions(-)
 
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java b/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java
-index 5014cc59..356a2924 100644
+index 5014cc5..356a292 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java
 @@ -129,4 +129,25 @@ public class CustomSettings {
@@ -43,102 +44,130 @@ index 5014cc59..356a2924 100644
 +        prefs().edit().putStringSet("hiddenGalleryBuckets", set).apply();
 +    }
  }
-diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/MediaController.java b/TMessagesProj/src/main/java/org/telegram/messenger/MediaController.java
-index 8f57d649..d95b2d13 100644
---- a/TMessagesProj/src/main/java/org/telegram/messenger/MediaController.java
-+++ b/TMessagesProj/src/main/java/org/telegram/messenger/MediaController.java
-@@ -6516,6 +6516,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
-             }
-             Integer mediaCameraAlbumId = null;
-             Integer photoCameraAlbumId = null;
-+            final java.util.Set<String> hiddenBuckets = CustomSettings.hiddenGalleryBuckets(); // telegram-custom
- 
-             Cursor cursor = null;
-             try {
-@@ -6557,21 +6558,22 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
-                             long size = cursor.getLong(sizeColumn);
- 
-                             PhotoEntry photoEntry = new PhotoEntry(bucketId, imageId, dateTaken, path, orientation, 0, false, width, height, size);
-+                            final boolean inAll = !hiddenBuckets.contains(String.valueOf(bucketId)); // telegram-custom
- 
--                            if (allPhotosAlbum == null) {
-+                            if (inAll && allPhotosAlbum == null) {
-                                 allPhotosAlbum = new AlbumEntry(0, LocaleController.getString(R.string.AllPhotos), photoEntry);
-                                 photoAlbumsSorted.add(0, allPhotosAlbum);
-                             }
--                            if (allMediaAlbum == null) {
-+                            if (inAll && allMediaAlbum == null) {
-                                 allMediaAlbum = new AlbumEntry(0, LocaleController.getString(R.string.AllMedia), photoEntry);
-                                 mediaAlbumsSorted.add(0, allMediaAlbum);
-                             }
--                            if (allPhotosAlbum.photos.size() < 15) {
-+                            if (inAll && allPhotosAlbum.photos.size() < 15) {
-                                 // preload XMP of first few photos
-                                 photoEntry.isLivePhoto();
-                             }
--                            allPhotosAlbum.addPhoto(photoEntry);
--                            allMediaAlbum.addPhoto(photoEntry);
-+                            if (inAll) allPhotosAlbum.addPhoto(photoEntry);
-+                            if (inAll) allMediaAlbum.addPhoto(photoEntry);
- 
-                             AlbumEntry albumEntry = mediaAlbums.get(bucketId);
-                             if (albumEntry == null) {
-@@ -6655,8 +6657,9 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
-                             int orientation = 0;
- 
-                             PhotoEntry photoEntry = new PhotoEntry(bucketId, imageId, dateTaken, path, orientation, (int) (duration / 1000), true, width, height, size);
-+                            final boolean inAll = !hiddenBuckets.contains(String.valueOf(bucketId)); // telegram-custom
- 
--                            if (allVideosAlbum == null) {
-+                            if (inAll && allVideosAlbum == null) {
-                                 allVideosAlbum = new AlbumEntry(0, LocaleController.getString(R.string.AllVideos), photoEntry);
-                                 allVideosAlbum.videoOnly = true;
-                                 int index = 0;
-@@ -6668,12 +6671,12 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
-                                 }
-                                 mediaAlbumsSorted.add(index, allVideosAlbum);
-                             }
--                            if (allMediaAlbum == null) {
-+                            if (inAll && allMediaAlbum == null) {
-                                 allMediaAlbum = new AlbumEntry(0, LocaleController.getString(R.string.AllMedia), photoEntry);
-                                 mediaAlbumsSorted.add(0, allMediaAlbum);
-                             }
--                            allVideosAlbum.addPhoto(photoEntry);
--                            allMediaAlbum.addPhoto(photoEntry);
-+                            if (inAll) allVideosAlbum.addPhoto(photoEntry);
-+                            if (inAll) allMediaAlbum.addPhoto(photoEntry);
- 
-                             AlbumEntry albumEntry = mediaAlbums.get(bucketId);
-                             if (albumEntry == null) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertPhotoLayout.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertPhotoLayout.java
-index 5b6f2ba2..cfded11e 100644
+index 358e4c4..5d2c116 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertPhotoLayout.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertPhotoLayout.java
-@@ -1912,13 +1912,23 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
+@@ -1983,13 +1983,23 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
              dropDown.setCompoundDrawablesWithIntrinsicBounds(null, null, dropDownDrawable, null);
              for (int a = 0, N = dropDownAlbums.size(); a < N; a++) {
-                 MediaController.AlbumEntry album = dropDownAlbums.get(a);
--                AlbumButton btn = new AlbumButton(getContext(), album.coverPhoto, album.bucketName, album.photos.size(), resourcesProvider);
+                 GalleryAlbum album = dropDownAlbums.get(a);
+-                AlbumButton btn = new AlbumButton(getContext(), photoPool.get(album.cover), album.name, album.size(), resourcesProvider);
 +                final boolean hidden = album.bucketId != 0 && org.telegram.messenger.CustomSettings.isGalleryBucketHidden(album.bucketId); // telegram-custom
-+                AlbumButton btn = new AlbumButton(getContext(), album.coverPhoto, hidden ? album.bucketName + " · hidden" : album.bucketName, album.photos.size(), resourcesProvider);
++                AlbumButton btn = new AlbumButton(getContext(), photoPool.get(album.cover), hidden ? album.name + " · hidden" : album.name, album.size(), resourcesProvider);
                  dropDownContainer.getPopupLayout().addView(btn);
                  final int i = a + 10;
                  btn.setOnClickListener(v -> {
                      parentAlert.actionBar.getActionBarMenuOnItemClick().onItemClick(i);
-                     dropDownContainer.toggleSubMenu();
+                     parentAlert.simpleActionBar.closeMenuOverlay(true);
                  });
 +                if (album.bucketId != 0) { // telegram-custom: long-press hides/shows the folder in "All media"
 +                    btn.setOnLongClickListener(v -> {
 +                        org.telegram.messenger.CustomSettings.toggleGalleryBucketHidden(album.bucketId);
-+                        dropDownContainer.toggleSubMenu();
-+                        android.widget.Toast.makeText(getContext(), album.bucketName + (hidden ? " is back in All media" : " hidden from All media"), android.widget.Toast.LENGTH_SHORT).show();
++                        parentAlert.simpleActionBar.closeMenuOverlay(true);
++                        android.widget.Toast.makeText(getContext(), album.name + (hidden ? " is back in All media" : " hidden from All media"), android.widget.Toast.LENGTH_SHORT).show();
 +                        MediaController.loadGalleryPhotosAlbums(0);
 +                        return true;
 +                    });
 +                }
              }
          }
+         updateHeaderTitle(false);
+diff --git a/TMessagesProj/src/main/java/org/telegram/utils/gallery/GallerySnapshot.java b/TMessagesProj/src/main/java/org/telegram/utils/gallery/GallerySnapshot.java
+index 9293f85..b3795e8 100644
+--- a/TMessagesProj/src/main/java/org/telegram/utils/gallery/GallerySnapshot.java
++++ b/TMessagesProj/src/main/java/org/telegram/utils/gallery/GallerySnapshot.java
+@@ -29,12 +29,19 @@ public final class GallerySnapshot {
+         public final String allVideos;
+         public final String storageRoot;
+         public final VolumeRoots volumeRoots;
++        /** telegram-custom: bucket ids (as strings) left out of the All albums; a change republishes like a name change. */
++        public final java.util.Set<String> hiddenBuckets;
+ 
+         public Names(String allMedia, String allPhotos, String allVideos) {
+             this(allMedia, allPhotos, allVideos, "", null);
+         }
+ 
+         public Names(String allMedia, String allPhotos, String allVideos, String storageRoot, VolumeRoots volumeRoots) {
++            this(allMedia, allPhotos, allVideos, storageRoot, volumeRoots, Collections.emptySet());
++        }
++
++        public Names(String allMedia, String allPhotos, String allVideos, String storageRoot, VolumeRoots volumeRoots, java.util.Set<String> hiddenBuckets) {
++            this.hiddenBuckets = hiddenBuckets;
+             this.allMedia = allMedia;
+             this.allPhotos = allPhotos;
+             this.allVideos = allVideos;
+@@ -49,7 +56,7 @@ public final class GallerySnapshot {
+             }
+             final Names n = (Names) o;
+             return allMedia.equals(n.allMedia) && allPhotos.equals(n.allPhotos) && allVideos.equals(n.allVideos) && storageRoot.equals(n.storageRoot)
+-                && volumeRoots == n.volumeRoots;
++                && volumeRoots == n.volumeRoots && hiddenBuckets.equals(n.hiddenBuckets);
+         }
+ 
+         @Override
+@@ -193,16 +200,17 @@ public final class GallerySnapshot {
+         Integer mediaCamera = null, photoCamera = null;
+ 
+         for (GalleryItem item : photos) {
+-            if (allPhotos == null) {
++            final boolean inAll = !names.hiddenBuckets.contains(String.valueOf(item.bucketId)); // telegram-custom
++            if (inAll && allPhotos == null) {
+                 allPhotos = new AlbumBuilder(GalleryAlbum.KIND_ALL_PHOTOS, 0, names.allPhotos, item, photos.length);
+                 photoSorted.add(0, allPhotos);
+             }
+-            if (allMedia == null) {
++            if (inAll && allMedia == null) {
+                 allMedia = new AlbumBuilder(GalleryAlbum.KIND_ALL_MEDIA, 0, names.allMedia, item, photos.length + videos.length);
+                 mediaSorted.add(0, allMedia);
+             }
+-            allPhotos.add(item);
+-            allMedia.add(item);
++            if (inAll) allPhotos.add(item);
++            if (inAll) allMedia.add(item);
+ 
+             AlbumBuilder album = mediaByBucket.get(item.bucketId);
+             if (album == null) {
+@@ -232,7 +240,8 @@ public final class GallerySnapshot {
+         }
+ 
+         for (GalleryItem item : videos) {
+-            if (allVideos == null) {
++            final boolean inAll = !names.hiddenBuckets.contains(String.valueOf(item.bucketId)); // telegram-custom
++            if (inAll && allVideos == null) {
+                 allVideos = new AlbumBuilder(GalleryAlbum.KIND_ALL_VIDEOS, 0, names.allVideos, item, videos.length);
+                 // the old scan counted All photos here although it is not in this list: kept for the same order
+                 int index = 0;
+@@ -244,12 +253,12 @@ public final class GallerySnapshot {
+                 }
+                 mediaSorted.add(Math.min(index, mediaSorted.size()), allVideos);
+             }
+-            if (allMedia == null) {
++            if (inAll && allMedia == null) {
+                 allMedia = new AlbumBuilder(GalleryAlbum.KIND_ALL_MEDIA, 0, names.allMedia, item, videos.length);
+                 mediaSorted.add(0, allMedia);
+             }
+-            allVideos.add(item);
+-            allMedia.add(item);
++            if (inAll) allVideos.add(item);
++            if (inAll) allMedia.add(item);
+ 
+             AlbumBuilder album = mediaByBucket.get(item.bucketId);
+             if (album == null) {
+diff --git a/TMessagesProj/src/main/java/org/telegram/utils/gallery/GalleryStore.java b/TMessagesProj/src/main/java/org/telegram/utils/gallery/GalleryStore.java
+index c597d05..58e184f 100644
+--- a/TMessagesProj/src/main/java/org/telegram/utils/gallery/GalleryStore.java
++++ b/TMessagesProj/src/main/java/org/telegram/utils/gallery/GalleryStore.java
+@@ -139,7 +139,8 @@ public final class GalleryStore {
+             LocaleController.getString(R.string.AllPhotos),
+             LocaleController.getString(R.string.AllVideos),
+             LocaleController.getString(R.string.InternalStorage),
+-            VOLUME_ROOTS
++            VOLUME_ROOTS,
++            org.telegram.messenger.CustomSettings.hiddenGalleryBuckets() // telegram-custom
+         );
      }
+ 
 -- 
-2.55.0
+2.56.1
 

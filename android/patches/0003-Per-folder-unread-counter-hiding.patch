@@ -14,7 +14,7 @@ later patches reuse. "All chats" is filter id 0.
 
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java b/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java
 new file mode 100644
-index 00000000..a5be5540
+index 0000000..a5be554
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java
 @@ -0,0 +1,36 @@
@@ -55,10 +55,10 @@ index 00000000..a5be5540
 +    }
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java
-index 48ec85be..978420c4 100644
+index c986ae7..904151e 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java
-@@ -105,6 +105,7 @@ import org.telegram.messenger.BotWebViewVibrationEffect;
+@@ -106,6 +106,7 @@ import org.telegram.messenger.BotWebViewVibrationEffect;
  import org.telegram.messenger.BuildVars;
  import org.telegram.messenger.ChatObject;
  import org.telegram.messenger.ContactsController;
@@ -66,7 +66,7 @@ index 48ec85be..978420c4 100644
  import org.telegram.messenger.DialogObject;
  import org.telegram.messenger.Emoji;
  import org.telegram.messenger.FileLoader;
-@@ -3672,12 +3673,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+@@ -3601,12 +3602,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                          return 0;
                      }
                      if (tabId == filterTabsView.getDefaultTabId()) {
@@ -81,9 +81,9 @@ index 48ec85be..978420c4 100644
                      return getMessagesController().getDialogFilters().get(tabId).unreadCount;
                  }
  
-@@ -3814,6 +3817,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
-                             .addIf(hasUnread, R.drawable.msg_markread, LocaleController.getString(R.string.MarkAllAsRead), () -> {
-                                 markDialogsAsRead(dialogs);
+@@ -3754,6 +3757,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+                             .addIf(unreadOnlyFilter != null, unreadOnly ? R.drawable.msg_discussion : R.drawable.msg_markunread, LocaleController.getString(unreadOnly ? R.string.FilterShowAllChats : R.string.FilterShowUnread), () -> {
+                                 getMessagesController().setFilterUnreadOnly(unreadOnlyFilter, !unreadOnly);
                              })
 +                            .add(R.drawable.msg_markunread, CustomSettings.isFolderCounterHidden(currentAccount, defaultTab ? 0 : dialogFilter.id) ? "Show unread counter" : "Hide unread counter", () -> { // telegram-custom
 +                                CustomSettings.toggleFolderCounterHidden(currentAccount, defaultTab ? 0 : dialogFilter.id);
@@ -93,5 +93,5 @@ index 48ec85be..978420c4 100644
                                  if (shareEmpty[0]) {
                                      presentFragment(new FilterChatlistActivity(finalFilter, null));
 -- 
-2.55.0
+2.56.1
 

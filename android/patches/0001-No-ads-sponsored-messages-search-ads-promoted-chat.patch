@@ -10,21 +10,22 @@ so no proxy-sponsor/promoted chat is ever pinned.
  .../main/java/org/telegram/messenger/MessagesController.java    | 2 ++
  .../src/main/java/org/telegram/messenger/video/VideoAds.java    | 1 +
  .../java/org/telegram/ui/Adapters/DialogsSearchAdapter.java     | 2 +-
- 3 files changed, 4 insertions(+), 1 deletion(-)
+ TMessagesProj/src/main/java/org/telegram/ui/NewsAds.java        | 1 +
+ 4 files changed, 5 insertions(+), 1 deletion(-)
 
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java b/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
-index 93bc81cb..337c6288 100644
+index 5e8a3a7..b8b4e72 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
-@@ -10878,6 +10878,7 @@ public class MessagesController extends BaseController implements NotificationCe
-                 noDialog = true;
+@@ -9019,6 +9019,7 @@ public class MessagesController extends BaseController implements NotificationCe
+                 AndroidUtilities.runOnUIThread(() -> applyServerSuggestions(null, null, null));
              } else if (response instanceof TLRPC.TL_help_promoData) {
                  TLRPC.TL_help_promoData res = (TLRPC.TL_help_promoData) response;
 +                res.peer = null; // telegram-custom: no promoted chat
  
                  long did;
                  if (res.peer == null) {
-@@ -21652,6 +21653,7 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -19904,6 +19905,7 @@ public class MessagesController extends BaseController implements NotificationCe
      }
  
      public SponsoredMessagesInfo getSponsoredMessages(long dialogId) {
@@ -33,10 +34,10 @@ index 93bc81cb..337c6288 100644
          if (info != null && (info.loading || Math.abs(SystemClock.elapsedRealtime() - info.loadTime) <= 5 * 60 * 1000)) {
              return info;
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/video/VideoAds.java b/TMessagesProj/src/main/java/org/telegram/messenger/video/VideoAds.java
-index a402447d..9acbd37d 100644
+index d3f942b..5c9bfe6 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/video/VideoAds.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/video/VideoAds.java
-@@ -194,6 +194,7 @@ public static VideoAds make(
+@@ -195,6 +195,7 @@ public static VideoAds make(
      private boolean loading, loaded;
      private void load() {
          if (loading || loaded) return;
@@ -45,10 +46,10 @@ index a402447d..9acbd37d 100644
          if (UserConfig.getInstance(currentAccount).isPremium() && MessagesController.getInstance(currentAccount).isSponsoredDisabled()) {
              return;
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Adapters/DialogsSearchAdapter.java b/TMessagesProj/src/main/java/org/telegram/ui/Adapters/DialogsSearchAdapter.java
-index 4146704a..e95a0d47 100644
+index 46ea8f0..b3ad64c 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Adapters/DialogsSearchAdapter.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Adapters/DialogsSearchAdapter.java
-@@ -1131,7 +1131,7 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
+@@ -1132,7 +1132,7 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
                  ConnectionsManager.getInstance(currentAccount).cancelRequest(sponsoredReqId, true);
                  sponsoredReqId = 0;
              }
@@ -57,6 +58,18 @@ index 4146704a..e95a0d47 100644
                  sponsoredQuery = null;
              } else {
                  final TLRPC.TL_contacts_getSponsoredPeers req = new TLRPC.TL_contacts_getSponsoredPeers();
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/NewsAds.java b/TMessagesProj/src/main/java/org/telegram/ui/NewsAds.java
+index f18842b..a22c38b 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/NewsAds.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/NewsAds.java
+@@ -115,6 +115,7 @@ public class NewsAds {
+ 
+         /** Asks for more ads, unless some wait, a request runs or the server had none this session. */
+         public void load(int classGuid, Runnable onLoaded) {
++            if (true) return; // telegram-custom: no ads
+             if (loading || exhausted || !pending.isEmpty()) return;
+             loading = true;
+             TL_feed.TL_feed_getSponsoredMessages req = new TL_feed.TL_feed_getSponsoredMessages();
 -- 
-2.55.0
+2.56.1
 
