@@ -1,6 +1,6 @@
 # INDEX: docs/archive
 
-Evidence: dated research and readouts, frozen once read. Conclusions live in `docs/plan.md`.
+Evidence: dated research and readouts, frozen once read. Conclusions live in `docs/Plan_telegram_custom.md`.
 
 | File | Purpose | Created |
 |---|---|---|
@@ -16,4 +16,5 @@ Evidence: dated research and readouts, frozen once read. Conclusions live in `do
 | 2026-10-25-caption-ungroup.md | patch 0008 notes: where the album/ungroup decision sits and why each exception | 2026-10-25 |
 | 2026-10-25-night.md | log of the overnight batch-2 run | 2026-10-25 |
 | 2026-10-25-trust-desktop.md | desktop trust patch 0009: what each hook does, deviations from docs/trust.md, CI compile rounds | 2026-10-25 |
+| 2026-12-20-port-7.5.2.md | desktop port 7.2.5 → 7.5.2: recipe diff, CI result, why the old build crashed | 2026-12-20 |
 | 2026-12-23-whats-new.md | what upstream added (desktop 7.2.5 to 7.5.4, Android 13.0.3 to 13.4.6), what could be cut, what other open source clients changed | 2026-12-23 |

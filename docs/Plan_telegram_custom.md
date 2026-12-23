@@ -1,5 +1,7 @@
 # plan 🧭
 
+**Where it stands (2026-12-23):** both platforms are built, patched and released from GitHub. Desktop `main` is 7.5.2 with 12 patches. Android `main` is 13.2.2 with 9 patches; 13.4.6 with 12 is on `upstream/android-13.4.6`. Still to build: media trust on Android (written for 13.0.3 on `feat/trust-android`, not merged), the "What's custom" section, spy essentials, message filters, and whichever hardening patches get a yes.
+
 Stock upstream + one small patch per feature, desktop first (Android later reuses the list).
 AyuGram code locations below are from `AyuGram/AyuGramDesktop` branch `dev`, read 2026-09-23.
 
@@ -21,16 +23,12 @@ AyuGram code locations below are from `AyuGram/AyuGramDesktop` branch `dev`, rea
 
 ## 🪜 phases
 
-1. **Stock builds.** Desktop local (`desktop/build.sh`), Android on CI. Proves the pipeline before any patch.
-2. **Desktop cheap patches**, one each: ads off, non-usable custom emoji hidden, per-folder counter
-   hiding (folder tab right-click), notify delay off, purple logo. Settings live in
-   `<workdir>/custom.json`; UI only where a toggle is used often.
-3. **Desktop ghost mode**: the five send-guards + "read on interact", one toggle in the main menu.
-   Skip "schedule messages" unless wanted.
-4. **Hardening patches** (see below): no link-preview fetch while typing, no cloud draft sync.
-5. **Android**: ads, custom emoji, folder counters, ghost mode, purple logo. Ghost mode on Android intercepts centrally
-   in `tgnet/ConnectionsManager.java` (AyuGram4A's approach, stale 2023 source, reference only).
-6. **Spy essentials + message filters** (desktop, then Android).
+1. ~~**Stock builds.** Desktop local (`desktop/build.sh`), Android on CI. Proves the pipeline before any patch.~~ ✅ 2026-09-23 ([changelog](../memory/changelog.md)); both build on CI only since 2026-10-24
+2. ~~**Desktop cheap patches**, one each: ads off, non-usable custom emoji hidden, per-folder counter hiding (folder tab right-click), notify delay off, purple logo. Settings live in `<workdir>/custom.json`; UI only where a toggle is used often.~~ ✅ 2026-09-23 (desktop patches 0001-0003, 0005, 0006)
+3. ~~**Desktop ghost mode**: the five send-guards + "read on interact", one toggle in the main menu. Skip "schedule messages" unless wanted.~~ ✅ 2026-09-23 (desktop patch 0004)
+4. **Hardening patches** (see below): no link-preview fetch while typing, no cloud draft sync. Not built; now part of batch 2 step 6, waiting on your pick.
+5. ~~**Android**: ads, custom emoji, folder counters, ghost mode, purple logo. Ghost mode on Android intercepts centrally in `tgnet/ConnectionsManager.java` (AyuGram4A's approach, stale 2023 source, reference only).~~ ✅ 2026-09-23 (Android patches 0001-0004)
+6. **Spy essentials + message filters** (desktop, then Android). Not started.
 
 ## 🛡️ hardening: what a client can and can't do
 
@@ -77,12 +75,12 @@ What is missing is proof that the *binary* people download came from that source
 
 Decisions: upstream bumps release straight to `main` when patches apply and the build passes; the phone updates through Obtainium (no in-app updater, keeps patch-lint's no-network promise); several photos with their own captions are sent ungrouped automatically; hardening is trust-based (below); each client gets a "what's custom" section of cards. Evidence for every "N lines" claim: [archive/2026-10-25-feasibility.md](archive/2026-10-25-feasibility.md).
 
-1. **Auto-upstream.** A daily workflow compares `android/UPSTREAM` with DrKLO's newest `update to X` commit and `desktop/UPSTREAM` with the `telegram-desktop` version in Manjaro stable (hashes from the Arch PKGBUILD at that version). A newer one is committed to a branch `upstream/<platform>-<ver>` and built; green → `main` fast-forwards, Release, channel post; red → a GitHub issue naming the failed step.
-2. **Laptop auto-update.** A daily systemd user timer runs `desktop/install.sh --release`; a desktop notification says when a new build is in place (reopen to switch) or why it was refused.
-3. **Phone auto-update.** Obtainium tracks this repo's Releases (title `^Android`, asset `\.apk$`). Our build's own update check is already dead (feasibility A3).
-4. **Small patches, one branch `batch-2` on top of `android-gallery-trash`:** own build number next to the version (Android Settings footer, desktop main menu); several captioned photos auto-ungroup (Android); 8 accounts on both platforms.
-5. **Trust model** (both platforms). Trusted: chats you trust by hand (groups, channels, bots, people); channels and groups you admin; contacts who messaged you on ≥3 separate days in the last 90. A hand-trusted person drops back to the activity rule once they stop messaging. Every number and rule is a setting. In an untrusted chat nothing loads on its own (only the blurred thumbnail), nothing autoplays, stories don't preload, link preview images wait for a tap, and calls go through Telegram's relay (P2P only with trusted people: a direct call shows the other side your IP). Design and critique: `docs/trust.md`.
+1. ~~**Auto-upstream.** A daily workflow compares `android/UPSTREAM` with DrKLO's newest `update to X` commit and `desktop/UPSTREAM` with the `telegram-desktop` version in Manjaro stable (hashes from the Arch PKGBUILD at that version). A newer one is committed to a branch `upstream/<platform>-<ver>` and built; green → `main` fast-forwards, Release, channel post; red → a GitHub issue naming the failed step.~~ ✅ 2026-10-25
+2. ~~**Laptop auto-update.** A daily systemd user timer runs `desktop/install.sh --release`; a desktop notification says when a new build is in place (reopen to switch) or why it was refused.~~ ✅ script 2026-10-25; the timer is yours to switch on ([TODO](../TODO.md))
+3. ~~**Phone auto-update.** Obtainium tracks this repo's Releases (title `^Android`, asset `\.apk$`). Our build's own update check is already dead (feasibility A3).~~ ✅ setup written 2026-10-25 ([USAGE.md](../USAGE.md)); installing Obtainium is yours
+4. ~~**Small patches, one branch `batch-2` on top of `android-gallery-trash`:** own build number next to the version (Android Settings footer, desktop main menu); several captioned photos auto-ungroup (Android); 8 accounts on both platforms.~~ ✅ merged to `main` 2026-12-23 (Android 0007-0009, desktop 0007-0008)
+5. **Trust model** (both platforms; desktop ✅ merged 2026-12-23 as patch 0009, Android still open). Trusted: chats you trust by hand (groups, channels, bots, people); channels and groups you admin; contacts who messaged you on ≥3 separate days in the last 90. A hand-trusted person drops back to the activity rule once they stop messaging. Every number and rule is a setting. In an untrusted chat nothing loads on its own (only the blurred thumbnail), nothing autoplays, stories don't preload, link preview images wait for a tap, and calls go through Telegram's relay (P2P only with trusted people: a direct call shows the other side your IP). Design and critique: `docs/trust.md`.
 6. **More hardening**, to confirm: no link-preview fetch while typing (the URL reaches Telegram before you send); no previews in secret chats; animated and video stickers static until tapped in untrusted chats (video stickers go through the ffmpeg decoder); local-only drafts; strip the Google/Firebase libraries from the APK.
-7. **"What's custom" section** in Settings (Android) and the main menu (desktop): one card per patch with a stock-vs-ours picture, one line, its toggle where it has one, and "Show me" jumping to where it lives. Design: [whats-custom.md](whats-custom.md); patch order at the end of the series is trust then What's custom (Android `0010-Media-trust`, `0011-Whats-custom`; desktop `0009-Media-trust`, `0010-Whats-custom`).
+7. **"What's custom" section** in Settings (Android) and the main menu (desktop): one card per patch with a stock-vs-ours picture, one line, its toggle where it has one, and "Show me" jumping to where it lives. Design: [whats-custom.md](whats-custom.md); it goes last in the series, after trust. Numbers 0010-0012 are taken since 2026-12-23, so on both platforms it gets the next free one.
 
 Link previews, for the record: the preview is fetched by Telegram's servers, so opening one does not show the link's owner your IP; the only risk is the image decoder, the same as any photo, hence the trust gate rather than a ban.
