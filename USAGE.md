@@ -19,6 +19,26 @@
 7. **Ghost mode:** ☰ menu → Ghost mode. **Folder counter:** right-click a folder tab → Hide/Show unread counter.
 8. **Media trust:** chat ⋮ menu → the trust line (state first, then the action, e.g. "Untrusted · Trust this chat"). Numbers and switches: Settings → Advanced → Automatic media download → Media trust.
 
+## 🐧 Linux (any distro)
+For Ubuntu, Mint, Debian, Fedora and other 64-bit Intel/AMD distros. On a Manjaro/Arch machine that already has the build above, stay with that one: the installer refuses to mix them.
+1. **Install:** open a terminal, paste this line, press Enter. It downloads about 100 MB, checks it, and asks for no password.
+   ```bash
+   (curl -fsSL https://raw.githubusercontent.com/behdadmansouri/telegram-custom/main/install-linux.sh || wget -qO- https://raw.githubusercontent.com/behdadmansouri/telegram-custom/main/install-linux.sh) | sh
+   ```
+2. Open **Telegram Custom** from the app menu and log in. Its data is in `~/.local/share/TelegramCustom`, separate from the official app.
+3. **Update:** paste the same line again, then quit and reopen the app. It says "Up to date" when there is nothing new. It never updates by itself.
+4. **Something broke after an update:** go back to the version before.
+   ```bash
+   sh ~/.local/opt/telegram-custom-portable/install-linux.sh --rollback
+   ```
+5. **Uninstall:** quit the app first. Your login and chats stay on disk; add `--delete-data` at the end to delete them too (no undo).
+   ```bash
+   sh ~/.local/opt/telegram-custom-portable/install-linux.sh --uninstall
+   ```
+6. **A file you downloaded yourself** (a release page, a branch build's artifact): `sh install-linux.sh --file <the .tar.gz>`.
+
+Built by the **linux-portable** workflow the way upstream builds its official one (Rocky Linux 8), then started in Ubuntu, Debian and Fedora containers before it is released. The first build after upstream changes its build image takes about 1.5 hours longer.
+
 ## 📱 android
 1. **Download:** the repo's **Releases** page, newest "Android" release → the `.apk`. A push to
    `main` touching `android/` builds and publishes one (free: the repo is public).

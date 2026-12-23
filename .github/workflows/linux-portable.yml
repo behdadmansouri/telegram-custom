@@ -1,0 +1,252 @@
+name: linux-portable
+
+# One Linux build for every common 64-bit distro, made the way upstream makes
+# its official one: inside Rocky Linux 8 (glibc 2.28) with nearly everything
+# linked in, from tdesktop's own Telegram/build/docker/centos_env. The Manjaro
+# build (desktop.yml) stays separate. People install it with install-linux.sh.
+#
+# The build image: upstream publishes ghcr.io/telegramdesktop/tdesktop/centos_env,
+# but only as "latest", rebuilt from its dev branch, so it matches a release
+# only by luck (no image was ever pushed for 7.5.2: the one before is five weeks
+# older, the one after lacks Boost.Regex and has a newer tinyasr). So the image
+# is built here from the Dockerfile inside the pinned source tarball, about 95
+# minutes, and cached until that Dockerfile changes.
+
+on:
+  workflow_dispatch:
+  push:
+    # feat/linux-portable: a new workflow cannot be started by hand before it
+    # is on main. Only main publishes.
+    branches: [main, feat/linux-portable]
+    paths:
+      - 'desktop/**'
+      - '!desktop/install.sh'
+      - '!desktop/auto-update.sh'
+      - '.github/workflows/linux-portable.yml'
+      - '.github/smoke-linux.sh'
+  # An automatic upstream bump reaches main through desktop.yml, whose own push
+  # starts no workflow: build here once that run is done.
+  workflow_run:
+    workflows: [desktop]
+    types: [completed]
+
+permissions:
+  contents: read
+
+env:
+  TG_CUSTOM_CACHE: /home/runner/tgc
+  ENV_IMAGE: tdesktop:centos_env
+
+jobs:
+  image:
+    if: >
+      github.event_name != 'workflow_run'
+      || (github.event.workflow_run.conclusion == 'success'
+          && startsWith(github.event.workflow_run.head_branch, 'upstream/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    outputs:
+      key: ${{ steps.render.outputs.key }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Render upstream's Dockerfile (release, no LTO, as upstream's CI)
+        id: render
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-jinja2 > /dev/null
+          desktop/build.sh --tree
+          source desktop/UPSTREAM
+          mkdir -p ~/env
+          DEBUG= LTO= /usr/bin/python3 \
+            "$TG_CUSTOM_CACHE/src/tdesktop-$TDESKTOP_VERSION-full/Telegram/build/docker/centos_env/gen_dockerfile.py" > ~/env/Dockerfile
+          echo "key=linux-env-$(sha256sum ~/env/Dockerfile | cut -c1-16)" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Built before?
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/env/image.tar.zst
+          key: ${{ steps.render.outputs.key }}
+          lookup-only: true
+
+      - name: Free disk space
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Build the image
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          docker build --progress plain -t "$ENV_IMAGE" - < ~/env/Dockerfile
+          df -h /
+
+      - name: Pack the image
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          docker save "$ENV_IMAGE" | zstd -T0 -3 -q -o ~/env/image.tar.zst
+          ls -lh ~/env/image.tar.zst
+
+      - uses: actions/cache/save@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: ~/env/image.tar.zst
+          key: ${{ steps.render.outputs.key }}
+
+  build:
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Patch lint
+        run: bash .github/patch-lint.sh
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/env/image.tar.zst
+          key: ${{ needs.image.outputs.key }}
+          fail-on-cache-miss: true
+
+      - name: Load the image
+        run: |
+          zstd -dc ~/env/image.tar.zst | docker load
+          rm ~/env/image.tar.zst
+
+      - name: Patched source
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pil python3-numpy > /dev/null
+          PATH=/usr/bin:$PATH desktop/build.sh --source
+          source desktop/UPSTREAM
+          echo "TREE=$TG_CUSTOM_CACHE/src/tdesktop-$TDESKTOP_VERSION-full" >> "$GITHUB_ENV"
+          mkdir -p ~/ccache
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/ccache
+          key: linux-ccache-${{ hashFiles('desktop/UPSTREAM') }}-${{ github.sha }}
+          restore-keys: |
+            linux-ccache-${{ hashFiles('desktop/UPSTREAM') }}-
+            linux-ccache-
+
+      # Same call as upstream's linux.yml, Release instead of Debug. The updater
+      # stays off: it would replace this build with the official one.
+      - name: Build
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+        run: |
+          : "${TG_API_ID:?secret not set}" "${TG_API_HASH:?secret not set}"
+          docker run --rm -u "$(id -u)" \
+            -v "$TREE:/usr/src/tdesktop" \
+            -v ~/ccache:/var/cache/ccache \
+            -e CONFIG=Release -e KEEP_GOING=1 -e CCACHE_MAXSIZE=3G \
+            -e CCACHE_SLOPPINESS=pch_defines,time_macros \
+            "$ENV_IMAGE" \
+            env -u CCACHE_DISABLE /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh \
+            -D CMAKE_CONFIGURATION_TYPES=Release \
+            -D CMAKE_C_FLAGS_RELEASE="-O3 -DNDEBUG -fpch-preprocess" \
+            -D CMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG -fpch-preprocess" \
+            -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON \
+            -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
+            -D TDESKTOP_API_ID="$TG_API_ID" \
+            -D TDESKTOP_API_HASH="$TG_API_HASH"
+          grep -x 'DESKTOP_APP_DISABLE_AUTOUPDATE:BOOL=ON' "$TREE/out/CMakeCache.txt"
+          [[ ! -e $TREE/out/Release/Updater ]]
+          df -h /
+
+      - name: Package
+        id: package
+        run: |
+          source desktop/UPSTREAM
+          echo "version=$TDESKTOP_VERSION" >> "$GITHUB_OUTPUT"
+          app=pack/telegram-custom
+          mkdir -p "$app/TelegramHelpers" out
+          strip -s -o "$app/Telegram" "$TREE/out/Release/Telegram"
+          # As built: Telegram checks this file's hash before it runs a widget.
+          cp "$TREE/out/Release/TelegramHelpers/TelegramWidgetHelper" "$app/TelegramHelpers/"
+          for s in 16 32 48 64 128 256 512; do
+            install -Dm644 "$TREE/Telegram/Resources/art/icon$s.png" "$app/icons/${s}x$s/icon.png"
+            install -Dm644 "$TREE/Telegram/Resources/art/icon$s@2x.png" "$app/icons/${s}x$s@2/icon.png"
+          done
+          cp install-linux.sh "$TREE/LICENSE" "$TREE/LEGAL" "$app/"
+          {
+            echo "Telegram Custom $TDESKTOP_VERSION for 64-bit Linux. Install it with:"
+            echo
+            echo "    sh telegram-custom/install-linux.sh --file <the .tar.gz you downloaded>"
+            echo
+            echo "Do not start ./Telegram directly: without the installer's launcher it opens the"
+            echo "data folder of the official Telegram Desktop."
+          } > "$app/README.txt"
+          tarball=Telegram-Custom-$TDESKTOP_VERSION-linux-x86_64.tar.gz
+          tar -C pack --owner=0 --group=0 -czf "out/$tarball" telegram-custom
+          (cd out && sha256sum "$tarball" > "$tarball.sha256")
+          ls -lh out "$app"
+          readelf -d "$app/Telegram" | grep NEEDED
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: telegram-custom-linux
+          path: out/
+          retention-days: 30
+
+  smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: ['ubuntu:22.04', 'ubuntu:24.04', 'debian:12', 'fedora:latest']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: telegram-custom-linux
+          path: out
+      - name: Install and start it in ${{ matrix.distro }}
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo '${{ matrix.distro }}' \
+            bash .github/smoke-linux.sh out/*.tar.gz
+
+  release:
+    needs: [build, smoke]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write      # the Release
+      id-token: write      # build provenance (Sigstore)
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      APP_VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0     # announce.sh: changelog since the previous release
+      - uses: actions/download-artifact@v4
+        with:
+          name: telegram-custom-linux
+          path: out
+      - uses: actions/attest@v4
+        with:
+          subject-path: out/*.tar.gz
+      - name: Release
+        run: .github/release.sh linux "$APP_VERSION" "tdesktop v$APP_VERSION" out/*.tar.gz out/*.tar.gz.sha256
+      # Skips with a notice while the two secrets are unset (see USAGE.md).
+      - name: Announce on Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+        run: .github/announce.sh linux "$RELEASE_TAG" out/*.tar.gz

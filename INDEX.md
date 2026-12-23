@@ -11,7 +11,7 @@
 | docs/ | plans → [docs/INDEX.md](docs/INDEX.md) | 2026-09-23 |
 | memory/ | project memory → [memory/MEMORY.md](memory/MEMORY.md) | 2026-09-23 |
 | desktop/UPSTREAM | pinned tdesktop version + hashes | 2026-09-23 |
-| desktop/build.sh | fetch, patch, build (CI); `--tree` = patched source only, for writing a patch | 2026-09-23 |
+| desktop/build.sh | fetch, patch, build (CI); `--tree` = patched source only, for writing a patch; `--source` = that plus purple icons and build label | 2026-09-23 |
 | desktop/install.sh | install or update from the newest Release (`--release`), a branch run (`--from-ci`), `--rollback` | 2026-09-23 |
 | desktop/purple.py | recolors the logo PNGs purple at build time (called by build.sh) | 2026-09-23 |
 | desktop/patches/ | desktop patch series (`git format-patch` output) | 2026-09-23 |
@@ -20,6 +20,9 @@
 | android/patches/ | Android patch series | 2026-09-23 |
 | .github/workflows/android.yml | CI build of the APK (artifact; on `main` also a Release) | 2026-09-23 |
 | .github/workflows/desktop.yml | CI build of desktop in a Manjaro container (artifact; on `main` also a Release) | 2026-09-23 |
+| install-linux.sh | what other people paste: install, update, roll back or uninstall the any-distro Linux build | 2026-12-23 |
+| .github/workflows/linux-portable.yml | CI build of the any-distro Linux tarball (upstream's Rocky 8 image), smoke-tested, on `main` also a Release | 2026-12-23 |
+| .github/smoke-linux.sh | installs and starts that tarball in a plain distro container | 2026-12-23 |
 | desktop/auto-update.sh | daily timer (`--enable`) that runs `install.sh --release` and notifies on change | 2026-10-25 |
 | .github/workflows/upstream.yml | daily: bump a pin to newer upstream on `upstream/*`, built and released when green | 2026-10-25 |
 | .github/pkgbuild-recipe.sh | fingerprint of the Arch PKGBUILD recipe, so desktop bumps only when build.sh still matches | 2026-10-25 |
