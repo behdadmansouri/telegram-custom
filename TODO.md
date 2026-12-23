@@ -29,7 +29,7 @@
 - [ ] 🤖 **Each `main` release has an attestation and a channel post** - `gh attestation verify` on the APK; the post in the channel.
 
 ## 🤔 Needs your call
-- [ ] 🧍 **Keep or hide the News feed?** `S`: its reports and ads are already cut; my pick is hide it on both: [what it sends](docs/upstream-privacy.md)
+- [ ] 🧍 **News feed: try it, then say if it goes** `S`: kept for now (2026-12-23), you will probably want it removed; its ads and reading reports are already cut: [what it sends](docs/upstream-privacy.md)
 - [ ] 🧍 **More hardening: which of these?** `S`: typing previews, secret-chat previews, static stickers in untrusted chats, local drafts, no Google libs: [plan](docs/plan.md) → batch 2 step 6
 - [ ] 🧍 **Back up `.secrets/`** `S`: the Android signing key; lose it and every update needs an uninstall
 - [ ] 🧍 **Spy essentials: encrypt the saved deleted messages?** `S` `think`: my pick is encrypted under the local passcode (AyuGram keeps them in plaintext)
