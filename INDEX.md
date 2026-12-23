@@ -31,4 +31,5 @@
 | .github/media-callers.sh | trust-model caller guard: fails CI on a new upstream caller file of a gated media function, warns on count changes (`update` after reading new callers) | 2026-10-25 |
 | .github/media-callers.txt | its table: platform, pattern, file, count on stock upstream | 2026-10-25 |
 | desktop/tests/trust_rules_test.cpp | unit test of the desktop trust rule table, run by CI against the patched tree | 2026-10-25 |
+| desktop/tests/send_trash_test.cpp | unit test of the "Send and move to trash" rules (changed files, delivery, duplicates), run by CI the same way | 2026-12-23 |
 | .github/workflows/patch-lint.yml | runs patch-lint on every push (README badge) | 2026-09-26 |

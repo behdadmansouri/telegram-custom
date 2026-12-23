@@ -18,6 +18,7 @@
 6. Broken build? `desktop/install.sh --rollback` swaps the previous one back.
 7. **Ghost mode:** ☰ menu → Ghost mode. **Folder counter:** right-click a folder tab → Hide/Show unread counter.
 8. **Media trust:** chat ⋮ menu → the trust line (state first, then the action, e.g. "Untrusted · Trust this chat"). Numbers and switches: Settings → Advanced → Automatic media download → Media trust.
+9. **Send and move to trash:** attach files → right-click **Send** (or the ⋮ menu of the box) → **Send and move to trash**. Each file goes to the desktop trash once its message has arrived. It stays where it is if the upload fails, is cancelled or the app closes first, or if the file changed since you attached it (a small message says so). Folders sent as archives, links, pasted images and paid media are never touched. To hide the entry: `"sendAndTrash": false` in `~/.local/share/TelegramCustom/custom.json`, then restart.
 
 ## 📱 android
 1. **Download:** the repo's **Releases** page, newest "Android" release → the `.apk`. A push to

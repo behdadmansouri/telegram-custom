@@ -29,7 +29,7 @@ published there with its checksum and the patch list (with line counts) it was b
 | Ghost mode: no read receipts, typing status or online status | ✓ | ✓ |
 | Notifications without the built-in few-second delay | | ✓ |
 | Hide gallery folders (e.g. Documents) from "All media" in the picker | ✓ | |
-| Send and move to trash: originals go to the system trash once uploaded | ✓ | |
+| Send and move to trash: originals go to the system trash once uploaded | ✓ | ✓ |
 | Our build number after the version text (Settings / menu footer, About) | ✓ | ✓ |
 | 8 logged-in accounts, no Premium needed (stock: 3, or 4 / 6 with Premium) | ✓ | ✓ |
 | Photos with different captions each go out as their own message, not an album that hides the captions | ✓ | |

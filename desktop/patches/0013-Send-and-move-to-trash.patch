@@ -1,0 +1,521 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: telegram-custom <telegram-custom@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 07:40:27 -0500
+Subject: [PATCH] Send and move to trash
+
+Right-click on Send in the file box (and its three-dot menu) -> Send and
+move to trash. A file goes to the desktop trash once the server gave its
+message an id, never before: a failed or cancelled upload keeps its file,
+and so does quitting mid-upload. A file that changed on disk since it was
+attached stays, with a toast. A file attached twice waits for both
+messages. Folders packed as archives, links, pasted images and paid media
+are left out. "sendAndTrash": false in custom.json hides the entry.
+---
+ Telegram/CMakeLists.txt                       |   3 +
+ Telegram/SourceFiles/api/api_common.h         |   5 +
+ Telegram/SourceFiles/api/api_sending.cpp      |   9 ++
+ Telegram/SourceFiles/boxes/send_files_box.cpp |  14 +++
+ .../SourceFiles/custom/custom_send_trash.cpp  | 117 ++++++++++++++++++
+ .../SourceFiles/custom/custom_send_trash.h    |  32 +++++
+ .../custom/custom_send_trash_rules.h          |  92 ++++++++++++++
+ .../SourceFiles/custom/custom_settings.cpp    |   7 ++
+ Telegram/SourceFiles/custom/custom_settings.h |   4 +
+ Telegram/SourceFiles/menu/menu_send.cpp       |   6 +
+ Telegram/SourceFiles/menu/menu_send.h         |   1 +
+ Telegram/SourceFiles/menu/menu_send_details.h |   1 +
+ .../ui/chat/attach/attach_prepare.cpp         |   2 +
+ .../ui/chat/attach/attach_prepare.h           |   2 +
+ 14 files changed, 295 insertions(+)
+ create mode 100644 Telegram/SourceFiles/custom/custom_send_trash.cpp
+ create mode 100644 Telegram/SourceFiles/custom/custom_send_trash.h
+ create mode 100644 Telegram/SourceFiles/custom/custom_send_trash_rules.h
+
+diff --git a/Telegram/CMakeLists.txt b/Telegram/CMakeLists.txt
+index e2ef779a6..a34d79167 100644
+--- a/Telegram/CMakeLists.txt
++++ b/Telegram/CMakeLists.txt
+@@ -686,6 +686,9 @@ PRIVATE
+     chat_helpers/tabbed_selector.h
+     chat_helpers/ttl_media_layer_widget.cpp
+     chat_helpers/ttl_media_layer_widget.h
++    custom/custom_send_trash.cpp
++    custom/custom_send_trash.h
++    custom/custom_send_trash_rules.h
+     custom/custom_settings.cpp
+     custom/custom_settings.h
+     custom/custom_trust.cpp
+diff --git a/Telegram/SourceFiles/api/api_common.h b/Telegram/SourceFiles/api/api_common.h
+index 5c8584854..e376f6f35 100644
+--- a/Telegram/SourceFiles/api/api_common.h
++++ b/Telegram/SourceFiles/api/api_common.h
+@@ -16,6 +16,10 @@ namespace Data {
+ class Thread;
+ } // namespace Data
+ 
++namespace Custom::SendTrash {
++class Batch;
++} // namespace Custom::SendTrash
++
+ namespace Api {
+ 
+ inline constexpr auto kScheduledUntilOnlineTimestamp = TimeId(0x7FFFFFFE);
+@@ -41,6 +45,7 @@ struct SendOptions {
+ 	bool fromStickerSet = false;
+ 	crl::time ttlSeconds = 0;
+ 	SuggestOptions suggest;
++	std::shared_ptr<Custom::SendTrash::Batch> trash; // telegram-custom
+ 
+ 	[[nodiscard]] bool sendSilent() const;
+ 
+diff --git a/Telegram/SourceFiles/api/api_sending.cpp b/Telegram/SourceFiles/api/api_sending.cpp
+index 09b6f54f6..cd00706ca 100644
+--- a/Telegram/SourceFiles/api/api_sending.cpp
++++ b/Telegram/SourceFiles/api/api_sending.cpp
+@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
+ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ */
+ #include "api/api_sending.h"
++#include "custom/custom_send_trash.h" // telegram-custom
+ 
+ #include "api/api_text_entities.h"
+ #include "apiwrap.h"
+@@ -1225,6 +1226,14 @@ struct ConfirmedLocalFile {
+ 		caption.text,
+ 		isEditing);
+ 
++	if (!isEditing) { // telegram-custom
++		Custom::SendTrash::Watch(
++			session,
++			file->to.options.trash,
++			file->filepath,
++			newId);
++	}
++
+ 	return ConfirmedLocalFile{
+ 		file,
+ 		history,
+diff --git a/Telegram/SourceFiles/boxes/send_files_box.cpp b/Telegram/SourceFiles/boxes/send_files_box.cpp
+index d5c278370..4e3401e87 100644
+--- a/Telegram/SourceFiles/boxes/send_files_box.cpp
++++ b/Telegram/SourceFiles/boxes/send_files_box.cpp
+@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
+ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ */
+ #include "boxes/send_files_box.h"
++#include "custom/custom_send_trash.h" // telegram-custom
+ 
+ #include "base/call_delayed.h"
+ #include "base/event_filter.h"
+@@ -851,6 +852,10 @@ Fn<SendMenu::Details()> SendFilesBox::prepareSendMenuDetails(
+ 		result.price = canChangePrice()
+ 			? _price.current()
+ 			: std::optional<uint64>();
++		// telegram-custom: paid albums never report the messages as sent.
++		result.sendAndTrash = (_sendType == Api::SendType::Normal)
++			&& !hasPrice()
++			&& Custom::SendTrash::Available(_list);
+ 		return result;
+ 	});
+ }
+@@ -867,6 +872,11 @@ auto SendFilesBox::prepareSendMenuCallback()
+ 		case Type::SpoilerOn: toggleSpoilers(true); break;
+ 		case Type::SpoilerOff: toggleSpoilers(false); break;
+ 		case Type::ChangePrice: changePrice(); break;
++		case Type::SendAndTrash: { // telegram-custom
++			auto options = action.options;
++			options.trash = std::make_shared<Custom::SendTrash::Batch>();
++			sendCallback()(options);
++		} break;
+ 		default:
+ 			SendMenu::DefaultCallback(
+ 				_show,
+@@ -2987,6 +2997,10 @@ void SendFilesBox::send(
+ 
+ 		Assert(_list.filesToProcess.empty());
+ 
++		if (options.trash) { // telegram-custom
++			Custom::SendTrash::Fill(*options.trash, _list);
++		}
++
+ 		auto groupsWay = way;
+ 		if (ranges::any_of(_list.files, &Ui::PreparedFile::ttlSeconds)) {
+ 			groupsWay.setGroupFiles(false);
+diff --git a/Telegram/SourceFiles/custom/custom_send_trash.cpp b/Telegram/SourceFiles/custom/custom_send_trash.cpp
+new file mode 100644
+index 000000000..3e6d8ef64
+--- /dev/null
++++ b/Telegram/SourceFiles/custom/custom_send_trash.cpp
+@@ -0,0 +1,117 @@
++// telegram-custom: see custom_send_trash.h.
++#include "custom/custom_send_trash.h"
++
++#include "custom/custom_settings.h"
++#include "data/data_session.h"
++#include "main/main_session.h"
++#include "ui/chat/attach/attach_prepare.h"
++#include "window/window_session_controller.h"
++
++#include <QtCore/QFile>
++#include <QtCore/QFileInfo>
++
++namespace Custom::SendTrash {
++namespace {
++
++enum class Result {
++	Moved,
++	Changed,
++	Failed,
++};
++
++[[nodiscard]] std::string Native(const QString &path) {
++	return QFile::encodeName(path).toStdString();
++}
++
++// Folders packed into an archive and our own temporary files stay out.
++[[nodiscard]] bool Suits(const Ui::PreparedFile &file) {
++	return file.attachedStamp.valid && !file.archive && !file.temporaryPath;
++}
++
++void ShowToast(not_null<Main::Session*> session, const QString &text) {
++	if (const auto window = session->tryResolveWindow()) {
++		window->showToast(text);
++	}
++}
++
++void Finish(
++		not_null<Main::Session*> session,
++		Batch &batch,
++		const QString &path,
++		Result result) {
++	--batch.inProgress;
++	const auto name = QFileInfo(path).fileName();
++	if (result == Result::Changed) {
++		ShowToast(
++			session,
++			u"Not moved to trash, changed since you attached it: "_q + name);
++	} else if (result == Result::Failed) {
++		ShowToast(session, u"Could not move to trash: "_q + name);
++	} else {
++		++batch.moved;
++		if (batch.empty() && !batch.inProgress) {
++			ShowToast(session, (batch.moved == 1)
++				? (u"Moved to trash: "_q + name)
++				: u"Moved %1 files to trash"_q.arg(batch.moved));
++		}
++	}
++}
++
++void Move(
++		not_null<Main::Session*> session,
++		std::shared_ptr<Batch> batch,
++		const QString &path,
++		const Stamp &attached) {
++	++batch->inProgress;
++	const auto weak = base::make_weak(session);
++	crl::async([=] {
++		// Never falls back to deleting: no trash there, the file stays.
++		// Qt says yes even when a read-only folder kept the original.
++		const auto result = !Unchanged(Native(path), attached)
++			? Result::Changed
++			: (QFile::moveToTrash(path) && !QFile::exists(path))
++			? Result::Moved
++			: Result::Failed;
++		crl::on_main([=] {
++			if (const auto strong = weak.get()) {
++				Finish(strong, *batch, path, result);
++			}
++		});
++	});
++}
++
++} // namespace
++
++bool Available(const Ui::PreparedList &list) {
++	return SendAndTrashShown() && ranges::any_of(list.files, Suits);
++}
++
++void Fill(Batch &batch, const Ui::PreparedList &list) {
++	for (const auto &file : list.files) {
++		if (Suits(file)) {
++			batch.add(Native(file.path), file.attachedStamp);
++		}
++	}
++}
++
++void Watch(
++		not_null<Main::Session*> session,
++		std::shared_ptr<Batch> batch,
++		const QString &path,
++		FullMsgId localId) {
++	if (!batch || !batch->has(Native(path))) {
++		return;
++	}
++	// A failed or cancelled message keeps its local id, so this never fires.
++	session->data().itemIdChanged(
++	) | rpl::filter([=](const Data::Session::IdChange &change) {
++		return (change.oldId == localId.msg)
++			&& (change.newId.peer == localId.peer);
++	}) | rpl::take(1) | rpl::on_next([=] {
++		if (const auto attached = batch->delivered(Native(path))) {
++			Move(session, batch, path, *attached);
++		}
++	}, session->lifetime());
++}
++
++} // namespace Custom::SendTrash
+diff --git a/Telegram/SourceFiles/custom/custom_send_trash.h b/Telegram/SourceFiles/custom/custom_send_trash.h
+new file mode 100644
+index 000000000..c798fd59b
+--- /dev/null
++++ b/Telegram/SourceFiles/custom/custom_send_trash.h
+@@ -0,0 +1,32 @@
++// telegram-custom: "Send and move to trash" in the file box. A file goes to
++// the desktop trash only once the server gave its message an id, and only if
++// it did not change on disk since it was attached.
++#pragma once
++
++#include "custom/custom_send_trash_rules.h"
++
++struct FullMsgId;
++
++namespace Main {
++class Session;
++} // namespace Main
++
++namespace Ui {
++struct PreparedList;
++} // namespace Ui
++
++namespace Custom::SendTrash {
++
++// Anything in the list that could go to the trash?
++[[nodiscard]] bool Available(const Ui::PreparedList &list);
++
++void Fill(Batch &batch, const Ui::PreparedList &list);
++
++// The local message carrying this file was created, wait for its server id.
++void Watch(
++	not_null<Main::Session*> session,
++	std::shared_ptr<Batch> batch,
++	const QString &path,
++	FullMsgId localId);
++
++} // namespace Custom::SendTrash
+diff --git a/Telegram/SourceFiles/custom/custom_send_trash_rules.h b/Telegram/SourceFiles/custom/custom_send_trash_rules.h
+new file mode 100644
+index 000000000..58687d0e2
+--- /dev/null
++++ b/Telegram/SourceFiles/custom/custom_send_trash_rules.h
+@@ -0,0 +1,92 @@
++// telegram-custom: which attached files may go to the desktop trash after a
++// send. Dependency-free so CI can unit-test it without building the app.
++#pragma once
++
++#include <sys/stat.h>
++
++#include <cstdint>
++#include <map>
++#include <optional>
++#include <string>
++#include <utility>
++
++namespace Custom::SendTrash {
++
++// What a file looked like when it was attached. The change time also catches
++// an edit that puts the old modification time back.
++struct Stamp {
++	bool valid = false; // a regular file: not a folder, link or pasted image
++	std::uint64_t device = 0;
++	std::uint64_t inode = 0;
++	std::int64_t size = 0;
++	std::int64_t modified = 0; // nanoseconds
++	std::int64_t changed = 0; // nanoseconds
++
++	friend bool operator==(const Stamp &, const Stamp &) = default;
++};
++
++[[nodiscard]] inline Stamp StampOf(const std::string &path) {
++	struct stat info = {};
++	if (path.empty()
++		|| lstat(path.c_str(), &info) != 0
++		|| !S_ISREG(info.st_mode)) {
++		return {};
++	}
++	const auto ns = [](const timespec &time) {
++		return std::int64_t(time.tv_sec) * 1'000'000'000 + time.tv_nsec;
++	};
++	return {
++		.valid = true,
++		.device = std::uint64_t(info.st_dev),
++		.inode = std::uint64_t(info.st_ino),
++		.size = std::int64_t(info.st_size),
++		.modified = ns(info.st_mtim),
++		.changed = ns(info.st_ctim),
++	};
++}
++
++[[nodiscard]] inline bool Unchanged(
++		const std::string &path,
++		const Stamp &attached) {
++	return attached.valid && (StampOf(path) == attached);
++}
++
++// The files of one send. A file attached twice is released only when both
++// messages arrived; a message that never arrives never releases its file.
++class Batch final {
++public:
++	void add(const std::string &path, const Stamp &attached) {
++		if (attached.valid) {
++			++_waiting.try_emplace(path, attached, 0).first->second.second;
++		}
++	}
++
++	[[nodiscard]] bool has(const std::string &path) const {
++		return _waiting.contains(path);
++	}
++
++	// One message with this file has its server id. Returns the stamp to
++	// check when it was the last one, once per file.
++	[[nodiscard]] std::optional<Stamp> delivered(const std::string &path) {
++		const auto i = _waiting.find(path);
++		if (i == _waiting.end() || --i->second.second > 0) {
++			return std::nullopt;
++		}
++		const auto result = i->second.first;
++		_waiting.erase(i);
++		return result;
++	}
++
++	[[nodiscard]] bool empty() const {
++		return _waiting.empty();
++	}
++
++	int inProgress = 0; // released, being moved right now
++	int moved = 0;
++
++private:
++	std::map<std::string, std::pair<Stamp, int>> _waiting;
++
++};
++
++} // namespace Custom::SendTrash
+diff --git a/Telegram/SourceFiles/custom/custom_settings.cpp b/Telegram/SourceFiles/custom/custom_settings.cpp
+index 21469a449..344897669 100644
+--- a/Telegram/SourceFiles/custom/custom_settings.cpp
++++ b/Telegram/SourceFiles/custom/custom_settings.cpp
+@@ -15,6 +15,7 @@ namespace {
+ struct State {
+ 	base::flat_set<FilterId> hiddenFolderCounters;
+ 	bool ghostMode = false;
++	bool sendAndTrash = true;
+ 	rpl::event_stream<> changes;
+ };
+ 
+@@ -35,6 +36,8 @@ State &Get() {
+ 				state.hiddenFolderCounters.emplace(FilterId(id.toInt()));
+ 			}
+ 			state.ghostMode = object.value(u"ghostMode"_q).toBool();
++			state.sendAndTrash = object.value(
++				u"sendAndTrash"_q).toBool(true);
+ 		}
+ 	}
+ 	return state;
+@@ -98,4 +101,8 @@ void SetGhostMode(bool enabled) {
+ 	}
+ }
+ 
++bool SendAndTrashShown() {
++	return Get().sendAndTrash;
++}
++
+ } // namespace Custom
+diff --git a/Telegram/SourceFiles/custom/custom_settings.h b/Telegram/SourceFiles/custom/custom_settings.h
+index fb26f75cb..06b332ba0 100644
+--- a/Telegram/SourceFiles/custom/custom_settings.h
++++ b/Telegram/SourceFiles/custom/custom_settings.h
+@@ -18,4 +18,8 @@ void ToggleFolderCounterHidden(FilterId id);
+ [[nodiscard]] bool GhostMode();
+ void SetGhostMode(bool enabled);
+ 
++// "Send and move to trash" in the file box. On unless custom.json says
++// "sendAndTrash": false.
++[[nodiscard]] bool SendAndTrashShown();
++
+ } // namespace Custom
+diff --git a/Telegram/SourceFiles/menu/menu_send.cpp b/Telegram/SourceFiles/menu/menu_send.cpp
+index e8994ee77..390374bce 100644
+--- a/Telegram/SourceFiles/menu/menu_send.cpp
++++ b/Telegram/SourceFiles/menu/menu_send.cpp
+@@ -832,6 +832,12 @@ FillMenuResult FillSendMenu(
+ 				details); },
+ 			&icons.menuWhenOnline);
+ 	}
++	if (sending && details.sendAndTrash) { // telegram-custom
++		menu->addAction(
++			u"Send and move to trash"_q,
++			[=] { action({ .type = ActionType::SendAndTrash }, details); },
++			&st::menuIconDelete);
++	}
+ 	if (sending && details.replyToForward) {
+ 		menu->addAction(
+ 			tr::lng_send_reply_to_forward(tr::now),
+diff --git a/Telegram/SourceFiles/menu/menu_send.h b/Telegram/SourceFiles/menu/menu_send.h
+index c4530433e..2be9cafc9 100644
+--- a/Telegram/SourceFiles/menu/menu_send.h
++++ b/Telegram/SourceFiles/menu/menu_send.h
+@@ -55,6 +55,7 @@ enum class ActionType : uchar {
+ 	ChangePrice,
+ 	ReplyToForward,
+ 	AiCompose,
++	SendAndTrash, // telegram-custom
+ };
+ struct Action {
+ 	using Type = ActionType;
+diff --git a/Telegram/SourceFiles/menu/menu_send_details.h b/Telegram/SourceFiles/menu/menu_send_details.h
+index eff706666..4ff22c44b 100644
+--- a/Telegram/SourceFiles/menu/menu_send_details.h
++++ b/Telegram/SourceFiles/menu/menu_send_details.h
+@@ -71,6 +71,7 @@ struct Details {
+ 	bool effectAllowed = false;
+ 	bool replyToForward = false;
+ 	std::optional<bool> silentByDefault;
++	bool sendAndTrash = false; // telegram-custom
+ };
+ 
+ } // namespace SendMenu
+diff --git a/Telegram/SourceFiles/ui/chat/attach/attach_prepare.cpp b/Telegram/SourceFiles/ui/chat/attach/attach_prepare.cpp
+index 585eb8bde..b13836d6b 100644
+--- a/Telegram/SourceFiles/ui/chat/attach/attach_prepare.cpp
++++ b/Telegram/SourceFiles/ui/chat/attach/attach_prepare.cpp
+@@ -209,6 +209,8 @@ void PaintMediaBadge(
+ PreparedFile::PreparedFile(const QString &path) : path(path) {
+ 	const auto fileInfo = QFileInfo(path);
+ 	displayName = fileInfo.fileName();
++	attachedStamp = Custom::SendTrash::StampOf( // telegram-custom
++		QFile::encodeName(path).toStdString());
+ }
+ 
+ PreparedFile::PreparedFile(PreparedFile &&other) = default;
+diff --git a/Telegram/SourceFiles/ui/chat/attach/attach_prepare.h b/Telegram/SourceFiles/ui/chat/attach/attach_prepare.h
+index e6da2f446..ec9cddae1 100644
+--- a/Telegram/SourceFiles/ui/chat/attach/attach_prepare.h
++++ b/Telegram/SourceFiles/ui/chat/attach/attach_prepare.h
+@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ */
+ #pragma once
+ 
++#include "custom/custom_send_trash_rules.h" // telegram-custom
+ #include "editor/video/video_editor_common.h"
+ #include "editor/photo_editor_common.h"
+ #include "ui/chat/attach/attach_send_files_way.h"
+@@ -127,6 +128,7 @@ struct PreparedFile {
+ 	std::shared_ptr<Media::Encode::Job> animationJob;
+ 	std::shared_ptr<PreparedFileArchive> archive;
+ 	std::shared_ptr<const QString> temporaryPath;
++	Custom::SendTrash::Stamp attachedStamp; // telegram-custom
+ };
+ 
+ [[nodiscard]] bool CanBeInAlbumType(PreparedFile::Type type, AlbumType album);
+-- 
+2.56.1
+
