@@ -17,6 +17,7 @@
    separate from the official client, so it needs its own login.
 6. Broken build? `desktop/install.sh --rollback` swaps the previous one back.
 7. **Ghost mode:** ☰ menu → Ghost mode. **Folder counter:** right-click a folder tab → Hide/Show unread counter.
+8. **Media trust:** chat ⋮ menu → the trust line (state first, then the action, e.g. "Untrusted · Trust this chat"). Numbers and switches: Settings → Advanced → Automatic media download → Media trust.
 
 ## 📱 android
 1. **Download:** the repo's **Releases** page, newest "Android" release → the `.apk`. A push to
@@ -32,6 +33,11 @@
 4. It sits next to the official Telegram as **TG Custom**.
 5. No Google push for this build: in Settings → Notifications, turn on **Keep-alive service** and
    **Background connection**, or notifications arrive late.
+5. **Hide a gallery folder** (e.g. Documents, Screenshots) from "All media": attach → tap the album
+   name at the top → long-press the folder. It stays in the list marked "hidden"; long-press again to undo.
+6. **Send and move to trash:** pick photos → long-press send → **Send and move to trash**. After
+   everything has uploaded, Android asks once to move the originals to its trash. Nothing is touched
+   if any send fails. Android 11+.
 
 ## 🔁 updating from upstream
 Automatic: the **upstream** workflow runs daily (Actions → upstream → Run workflow to run it now). A

@@ -89,6 +89,11 @@ jobs:
               exit 0
           fi
           sed -i "s/^TDESKTOP_VERSION=.*/TDESKTOP_VERSION=$pkgver/; s/^TDESKTOP_SHA512=.*/TDESKTOP_SHA512=$sha/; s/^TD_COMMIT=.*/TD_COMMIT=$td/" desktop/UPSTREAM
+          # the other pinned sources (tg_owt, the Rust libs): same recipe, new commits
+          .github/pkgbuild-recipe.sh --commits /tmp/arch/PKGBUILD | while IFS== read -r k v; do
+              grep -q "^$k=" desktop/UPSTREAM || { echo "::error::$k is new in the PKGBUILD but not in desktop/UPSTREAM"; exit 1; }
+              sed -i "s/^$k=.*/$k=$v/" desktop/UPSTREAM
+          done
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit -qam "desktop: upstream $pkgver (Manjaro stable $full)"

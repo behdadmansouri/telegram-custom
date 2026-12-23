@@ -43,9 +43,38 @@ if [[ ! -f $tarball ]]; then
     mv "$tarball.part" "$tarball"
 fi
 echo "$TDESKTOP_SHA512  $tarball" | sha512sum -c --quiet
+# Git sources pinned by commit (the Arch PKGBUILD's _*_commit values). One
+# shallow fetch of that commit; a rerun with the same pin does nothing.
+fetch_git() {  # url dir commit
+    local url=$1 dir=$2 commit=$3
+    if [[ ! -d $dir/.git ]]; then
+        git init -q "$dir"
+        git -C "$dir" remote add origin "$url"
+    fi
+    if [[ $(git -C "$dir" rev-parse -q --verify HEAD || true) != "$commit" ]]; then
+        git -C "$dir" fetch -q --depth 1 origin "$commit"
+        git -C "$dir" checkout -q --detach "$commit"
+    fi
+}
 if [[ ${1:-} != --tree ]]; then
-    [[ -d $td ]] || git clone -q https://github.com/tdlib/td.git "$td"
-    git -C "$td" checkout -q "$TD_COMMIT"
+    fetch_git https://github.com/tdlib/td.git "$td" "$TD_COMMIT"
+    # tg_owt (WebRTC for calls) is built static from source since 7.3, as
+    # Arch does: system abseil and libsrtp, bundled libyuv and sframe.
+    fetch_git https://github.com/desktop-app/tg_owt.git "$src/tg_owt" "$TG_OWT_COMMIT"
+    if [[ -e $src/tg_owt/src/third_party/abseil-cpp ]]; then
+        git -C "$src/tg_owt" rm -q src/third_party/{abseil-cpp,libsrtp}
+        git -C "$src/tg_owt" submodule set-url src/third_party/libyuv https://gitlab.com/chromiumsrc/libyuv.git
+        git -C "$src/tg_owt" submodule set-url src/third_party/sframe/src https://github.com/cisco/sframe.git
+    fi
+    git -C "$src/tg_owt" submodule update -q --init
+    # The Rust parts (lottie, wallet, speech, math, markdown), linked into one
+    # static archive tdesktop_rust, as upstream's snap and Arch do.
+    fetch_git https://github.com/dkaraush/tlottie.git "$src/tlottie" "$TLOTTIE_COMMIT"
+    fetch_git https://github.com/i582/wallet-engine.git "$src/wallet-engine" "$WALLET_ENGINE_COMMIT"
+    fetch_git https://github.com/dkaraush/tinyasr.git "$src/tinyasr" "$TINYASR_COMMIT"
+    fetch_git https://github.com/dkaraush/tinylid.git "$src/tinylid" "$TINYLID_COMMIT"
+    fetch_git https://github.com/desktop-app/tmath.git "$src/tmath" "$TMATH_COMMIT"
+    fetch_git https://github.com/desktop-app/tmarkdown.git "$src/tmarkdown" "$TMARKDOWN_COMMIT"
 fi
 [[ ${1:-} == --fetch-only ]] && exit 0
 
@@ -77,27 +106,81 @@ if [[ ${1:-} == --tree ]]; then
 fi
 # Purple logo: generated from the stock PNGs, committed so the tree stays clean.
 python3 "$here/purple.py" "$tree"
-git -C "$tree" -c user.name=custom -c user.email=custom@localhost commit -qam "generated: purple icons"
+# Build label after the version text (patch 0007): b<CI run number>, "dev"
+# outside CI. Only about_box.cpp changes, so ccache misses just that file.
+label=dev
+[[ -n ${GITHUB_RUN_NUMBER:-} ]] && label=b$GITHUB_RUN_NUMBER
+about=$tree/Telegram/SourceFiles/boxes/about_box.cpp
+grep -q 'kCustomBuild = "dev";' "$about" || { echo "error: kCustomBuild placeholder not found in $about" >&2; exit 1; }
+sed -i "s/kCustomBuild = \"dev\";/kCustomBuild = \"$label\";/" "$about"
+echo "build label: $label"
+git -C "$tree" -c user.name=custom -c user.email=custom@localhost commit -qam "generated: purple icons, build label"
 
-# 4. tde2e (end-to-end call encryption lib from tdlib), built once
+# ccache when present (CI always has it).
+launcher=()
+command -v ccache > /dev/null && launcher=(
+    -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
+
+# 4. bundled deps, each built once (the PKGBUILD's _build_* functions)
+# 4a. tdesktop_rust: one crate re-exporting the Rust libs, plus their C headers
+rust=$src/tdesktop_rust
+if [[ ! -d $rust/install ]]; then
+    if [[ ! -f $src/wallet-engine/.patched ]]; then
+        # Telegram's wallet bindings depend on the patched wallet-engine API
+        patch -d "$src/wallet-engine" -Np1 -i "$tree/Telegram/ThirdParty/patches/wallet-engine.patch"
+        touch "$src/wallet-engine/.patched"
+    fi
+    install -Dm644 "$tree"/Telegram/ThirdParty/patches/tdesktop_rust/Cargo.{toml,lock} -t "$rust/"
+    install -Dm644 "$here/tdesktop-rust.lib.rs" "$rust/src/lib.rs"
+    (
+        cd "$rust"
+        export CARGO_PROFILE_RELEASE_LTO=true CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+        cargo rustc --locked --lib --release --crate-type staticlib,cdylib
+        install -Dm644 target/release/libtdesktop_rust.a -t install/lib/
+        install -Dm644 ../tlottie/include/tlottie.h -t install/include/tlottie/
+        install -Dm644 ../tinyasr/include/tinyasr.h -t install/include/tinyasr/
+        install -Dm644 ../tinylid/include/tinylid.h -t install/include/tinylid/
+        install -Dm644 ../tmath/include/tmath.h -t install/include/tmath/
+        cp -r ../tmath/replay/. install/include/tmath/
+        install -Dm644 ../tmarkdown/include/tmarkdown.h -t install/include/tmarkdown/
+        install -d install/include/wallet_engine
+        cargo run --locked --manifest-path ../wallet-engine/bindgen/cpp/bindgen/Cargo.toml -- \
+            --library --out-dir install/include/wallet_engine \
+            target/release/libtdesktop_rust.so
+    )
+fi
+
+# 4b. tde2e (end-to-end call encryption lib from tdlib)
 if [[ ! -d $td/install ]]; then
-    cmake -S "$td" -B "$td/build" -DCMAKE_BUILD_TYPE=Release \
-        -DCMAKE_INSTALL_PREFIX="$td/install" -Wno-dev -DTD_E2E_ONLY=ON
+    cmake -S "$td" -B "$td/build" -G Ninja -DCMAKE_BUILD_TYPE=Release "${launcher[@]}" \
+        -DCMAKE_INSTALL_PREFIX="$td/install" -DCMAKE_INSTALL_LIBDIR=lib \
+        -Wno-dev -DTD_E2E_ONLY=ON
     cmake --build "$td/build" -j "$jobs"
     cmake --install "$td/build"
 fi
 
+# 4c. tg_owt, static (upstream supports only static builds)
+owt=$src/tg_owt
+if [[ ! -d $owt/install ]]; then
+    cmake -S "$owt" -B "$owt/build" -G Ninja -DCMAKE_BUILD_TYPE=Release "${launcher[@]}" \
+        -DCMAKE_INSTALL_PREFIX="$owt/install" -DCMAKE_INSTALL_LIBDIR=lib \
+        -DBUILD_SHARED_LIBS=OFF
+    cmake --build "$owt/build" -j "$jobs"
+    cmake --install "$owt/build"
+fi
+
 # 5. configure + build. Locally memory-capped: the kernel OOM killer here
 #    prefers Electron apps (Claude) over the compiler, see PC Manager
-#    oom_kills_claude.md. ccache when present (CI always has it).
-launcher=()
-command -v ccache > /dev/null && launcher=(
-    -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
+#    oom_kills_claude.md.
 cmake -S "$tree" -B "$bld" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX=/usr \
+    -DCMAKE_INSTALL_LIBEXECDIR=lib \
     "${launcher[@]}" \
     -Dtde2e_DIR="$td/install/lib/cmake/tde2e" \
+    -Dtg_owt_DIR="$owt/install/lib/cmake/tg_owt" \
+    -DCMAKE_PREFIX_PATH="$rust/install" \
+    -DDESKTOP_APP_USE_PACKAGED_FONTS=ON \
     -DTDESKTOP_API_ID="$api_id" \
     -DTDESKTOP_API_HASH="$api_hash"
 keep=()

@@ -37,14 +37,16 @@ jobs:
           pacman-mirrors --get-branch || true
           # runtime + build deps from the Arch PKGBUILD at the pinned tag
           pacman -Syu --noconfirm --needed base-devel ccache python-pillow python-numpy \
-            abseil-cpp ada ffmpeg glib2 hunspell kcoreaddons libavif libfido2 libheif \
-            libjpeg-turbo libjxl libpipewire libsrtp libxcb libxcomposite libxdamage \
-            libxext libxfixes libxkbcommon libxrandr libxtst lz4 minizip openal openh264 \
-            openssl pipewire qt6-base qt6-imageformats qt6-svg qt6-wayland rnnoise xxhash \
-            zlib boost boost-libs cmake git glib2-devel gobject-introspection \
-            qt6-shadertools gperf libtg_owt microsoft-gsl ninja python range-v3 \
-            tl-expected vulkan-headers > /dev/null
-          pacman -Q qt6-base ffmpeg libtg_owt
+            abseil-cpp cairo ffmpeg fontconfig glib2 hunspell kcoreaddons libavif \
+            libdispatch libdrm libfido2 libheif libjpeg-turbo libjxl libpipewire libsrtp \
+            libvpx libx11 libxcb libxcomposite libxdamage libxext libxfixes libxkbcommon \
+            libxrandr libxtst lz4 minizip openal openh264 openssl opus pango pipewire \
+            qrcodegencpp-cmake qt6-base qt6-declarative qt6-imageformats qt6-svg \
+            qt6-wayland rnnoise ttf-opensans xxhash zlib \
+            boost boost-libs cargo cmake git glib2-devel gobject-introspection gperf \
+            libepoxy libva microsoft-gsl ninja protobuf python qt6-shadertools range-v3 \
+            tl-expected vulkan-headers yasm > /dev/null
+          pacman -Q qt6-base ffmpeg libjxl rust
           nproc; free -g; df -h /
 
       - uses: actions/checkout@v4
@@ -54,11 +56,29 @@ jobs:
       - name: Patch lint
         run: bash .github/patch-lint.sh
 
+      # Trust model guard (docs/trust.md 4.1, C1/C2): upstream calling a gated
+      # media function from a new file, or dropping a hooked one, fails here
+      # before the long build; then the rule table's unit test.
+      - name: Media caller guard + trust rule tests
+        run: |
+          git config --global --add safe.directory '*'
+          desktop/build.sh --tree
+          source desktop/UPSTREAM
+          tree=$TG_CUSTOM_CACHE/src/tdesktop-$TDESKTOP_VERSION-full
+          bash .github/media-callers.sh check desktop "$tree" upstream
+          g++ -std=c++20 -Wall -Wextra -Werror -I "$tree/Telegram/SourceFiles" \
+            desktop/tests/trust_rules_test.cpp -o /tmp/trust_rules_test
+          /tmp/trust_rules_test
+
       - uses: actions/cache@v4
         with:
           path: /tmp/ccache
           key: ccache-${{ hashFiles('desktop/UPSTREAM') }}-${{ github.sha }}
-          restore-keys: ccache-${{ hashFiles('desktop/UPSTREAM') }}-
+          # after a version bump, the previous version's cache still hits on
+          # the files upstream did not touch
+          restore-keys: |
+            ccache-${{ hashFiles('desktop/UPSTREAM') }}-
+            ccache-
 
       - name: Build
         env:
