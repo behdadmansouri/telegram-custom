@@ -122,6 +122,9 @@ runs:
       env:
         CARGO_INCREMENTAL: '0'
         PYTHONIOENCODING: utf-8
+        # Upstream's own switch. dump_syms (breakpad's symbol tool for their crash
+        # server) needs ATL, which the runner lacks for this toolset; the app never uses it.
+        SKIP_DUMPSYMS: '1'
       run: python "%GITHUB_WORKSPACE%\desktop\windows\prepare-libs.py" %TBUILD% --soft ${{ inputs.soft }} --hard ${{ inputs.hard }}
 
     # Upstream's own pruning (headers, .lib and what later stages read), so the
