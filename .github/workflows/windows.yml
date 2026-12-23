@@ -1,0 +1,210 @@
+name: windows
+
+# Windows x64: the same pinned source and patches as desktop.yml, with
+# upstream's own library recipe (Telegram/build/prepare) and compiler.
+#
+#   source   Linux, 5 min   the patched tree, checked against the pin
+#   libs1-3  Windows        tdesktop's libraries: hours the first time, then
+#                           cached. Each job stops in time and hands over to
+#                           the next; a rerun carries on where the last ended.
+#   build    Windows        the app, installer, portable zip, smoke test
+#   publish  Linux, main    attestation, Release, channel post
+
+on:
+  push:
+    branches: [main, feat/windows]
+    # the laptop-side scripts don't change the app
+    paths: ['desktop/**', '!desktop/install.sh', '!desktop/auto-update.sh', '.github/workflows/windows.yml', '.github/actions/windows-libs/**']
+  workflow_dispatch:
+  # An automatic upstream bump reaches main by a push from desktop.yml, and
+  # GitHub starts no workflow for those: follow that run instead.
+  workflow_run:
+    workflows: [desktop]
+    types: [completed]
+    branches: ['upstream/desktop-*']
+
+# Two runs at once would build the same libraries twice.
+concurrency:
+  group: windows-${{ github.ref }}
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.tree.outputs.version }}
+      key: ${{ steps.tree.outputs.key }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Patch lint
+        run: bash .github/patch-lint.sh
+      - name: Patched source
+        id: tree
+        env:
+          TG_CUSTOM_CACHE: /tmp/tgc
+        run: |
+          sudo apt-get install -y -qq python3-pil python3-numpy > /dev/null
+          desktop/windows/tree.sh windows-source.tar.gz
+          source desktop/UPSTREAM
+          echo "version=$TDESKTOP_VERSION" >> "$GITHUB_OUTPUT"
+          prepare=$TG_CUSTOM_CACHE/src/tdesktop-$TDESKTOP_VERSION-full/Telegram/build/prepare/prepare.py
+          echo "key=$(sha256sum "$prepare" | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-source
+          path: windows-source.tar.gz
+          compression-level: 0
+          retention-days: 3
+
+  libs1:
+    needs: source
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 360
+    permissions: &libs-permissions
+      contents: read
+      actions: write       # delete the library caches a newer one replaces
+    outputs:
+      done: ${{ steps.libs.outputs.done }}
+    steps: &libs-steps
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/windows-libs
+        id: libs
+        with:
+          key: ${{ needs.source.outputs.key }}
+          token: ${{ github.token }}
+
+  libs2:
+    needs: [source, libs1]
+    if: needs.libs1.outputs.done != 'true'
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 360
+    permissions: *libs-permissions
+    outputs:
+      done: ${{ steps.libs.outputs.done }}
+    steps: *libs-steps
+
+  libs3:
+    needs: [source, libs2]
+    if: needs.libs2.outputs.done != 'true'
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 360
+    permissions: *libs-permissions
+    outputs:
+      done: ${{ steps.libs.outputs.done }}
+    steps: *libs-steps
+
+  build:
+    needs: [source, libs1, libs2, libs3]
+    # libs2 and libs3 are skipped when the job before them finished the list
+    if: ${{ !cancelled() && needs.source.result == 'success' && !contains(needs.*.result, 'failure') }}
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 360
+    env:
+      NAME: Telegram-Custom-${{ needs.source.outputs.version }}-windows-x64
+    steps:
+      - uses: actions/checkout@v4
+
+      # Everything is cached by now, so this only checks each library's key.
+      - uses: ./.github/actions/windows-libs
+        id: libs
+        with:
+          key: ${{ needs.source.outputs.key }}
+          soft: '60'
+          hard: '120'
+      - name: All libraries there?
+        if: steps.libs.outputs.done != 'true'
+        shell: bash
+        run: |
+          echo "::error::The libraries are not finished yet. What is built is cached: rerun this workflow to carry on."
+          exit 1
+
+      # DISABLE_AUTOUPDATE: the updater would replace this app with the official one.
+      - name: Configure
+        shell: cmd
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+        run: |
+          if "%TG_API_ID%"=="" (echo ::error::secret TG_API_ID is not set& exit /b 1)
+          cd /d C:\TBuild\tdesktop\Telegram
+          python configure.py "-GNinja Multi-Config" ^
+            -D CMAKE_CONFIGURATION_TYPES=Release ^
+            -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT= ^
+            -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON ^
+            -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON ^
+            -D TDESKTOP_API_ID=%TG_API_ID% ^
+            -D TDESKTOP_API_HASH=%TG_API_HASH%
+
+      - name: Build
+        shell: cmd
+        run: cmake --build C:\TBuild\tdesktop\out --config Release --target Telegram --parallel %NUMBER_OF_PROCESSORS%
+
+      - name: Installer and portable zip
+        shell: pwsh
+        run: |
+          $release = 'C:\TBuild\tdesktop\out\Release'
+          if (Test-Path "$release\Updater.exe") { throw 'Updater.exe was built: the auto updater is not disabled' }
+          $dist = 'C:\TBuild\dist\Telegram Custom'
+          $null = New-Item -ItemType Directory -Force "$dist\modules\x64\d3d", out
+          Copy-Item "$release\Telegram.exe" "$dist\TelegramCustom.exe"
+          Copy-Item "$release\modules\x64\TelegramWidgetHelper.exe" "$dist\modules\x64\"
+          Copy-Item "$release\modules\x64\d3d\d3dcompiler_47.dll" "$dist\modules\x64\d3d\"
+          Copy-Item C:\TBuild\tdesktop\LICENSE "$dist\LICENSE.txt"
+          (Get-Item "$dist\TelegramCustom.exe").VersionInfo | Format-List ProductName, FileDescription, CompanyName, FileVersion
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=${{ needs.source.outputs.version }}" `
+            "/DBuild=b$env:GITHUB_RUN_NUMBER" "/DDist=$dist" /DTree=C:\TBuild\tdesktop "/DOut=$PWD\out" "/DOutName=$env:NAME-setup" `
+            desktop\windows\setup.iss
+          if ($LASTEXITCODE) { throw 'Inno Setup failed' }
+          & "$env:ProgramFiles\7-Zip\7z.exe" a -tzip -mx=9 -bso0 "out\$env:NAME-portable.zip" $dist
+          if ($LASTEXITCODE) { throw '7-Zip failed' }
+          Get-ChildItem out | Format-Table Name, Length
+          Get-FileHash out\* -Algorithm SHA256 | Format-List Hash, Path
+
+      # Before the smoke test, so a failing build can still be looked at.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: telegram-custom-windows
+          path: out/*
+          compression-level: 0
+          retention-days: 30
+
+      - name: Smoke test
+        shell: pwsh
+        timeout-minutes: 15
+        run: ./desktop/windows/smoke.ps1 -Setup "out\$env:NAME-setup.exe" -Portable "out\$env:NAME-portable.zip"
+
+  publish:
+    needs: [source, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write      # the Release
+      id-token: write      # build provenance (Sigstore)
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      APP_VERSION: ${{ needs.source.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0     # announce.sh: changelog since the previous release
+      - uses: actions/download-artifact@v4
+        with:
+          name: telegram-custom-windows
+          path: out
+      - uses: actions/attest@v4
+        with:
+          subject-path: out/*
+      - name: Release
+        run: .github/release.sh windows "$APP_VERSION" "tdesktop v$APP_VERSION" out/*
+      # Skips with a notice while the two secrets are unset (see USAGE.md).
+      - name: Announce on Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+        run: .github/announce.sh windows "$RELEASE_TAG" out/*-setup.exe

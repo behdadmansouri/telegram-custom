@@ -1,0 +1,155 @@
+name: Windows build machine
+description: >
+  Free the disk, unpack the source, load the compiler environment and get
+  tdesktop's libraries: from the cache, building what is missing within a time
+  budget. Used by every Windows job of windows.yml.
+
+inputs:
+  key:
+    description: Hash of upstream's prepare.py
+    required: true
+  soft:
+    description: Start no new library after this many minutes
+    default: '150'
+  hard:
+    description: Drop the library being built after this many minutes
+    default: '320'
+  token:
+    description: Token that may delete caches (actions write); empty keeps the older ones
+    default: ''
+outputs:
+  done:
+    description: "'true' when every library is ready"
+    value: ${{ steps.prepare.outputs.done }}
+
+runs:
+  using: composite
+  steps:
+    # The list is upstream's (its .github/workflows/win.yml).
+    - name: Free disk space
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'SilentlyContinue'
+        $before = (Get-PSDrive C).Free / 1GB
+        Get-Service docker | Stop-Service
+        wsl --shutdown 2> $null
+        $dirs = 'C:\Android\android-sdk', 'C:\Program Files\dotnet', 'C:\Miniconda', 'C:\msys64',
+          "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup", "$env:LOCALAPPDATA\Docker",
+          'C:\ProgramData\DockerDesktop', 'C:\Program Files\PostgreSQL', 'C:\PostgreSQL',
+          'C:\Program Files\MongoDB', 'C:\Program Files\MySQL', 'C:\ghcup', 'C:\cabal',
+          'C:\Program Files\LLVM', 'C:\vcpkg', 'C:\tools\kotlinc', 'C:\tools\php', 'C:\tools\Apache24',
+          'C:\selenium', 'C:\SeleniumWebDrivers', 'C:\Program Files\R', 'C:\rtools*',
+          'C:\hostedtoolcache\windows\Go*', 'C:\hostedtoolcache\windows\Ruby*',
+          'C:\hostedtoolcache\windows\PyPy*', 'C:\hostedtoolcache\windows\Java_*'
+        Remove-Item $dirs -Recurse -Force
+        '{0:N1} GB -> {1:N1} GB free on C:' -f $before, ((Get-PSDrive C).Free / 1GB)
+        exit 0
+
+    - uses: actions/download-artifact@v4
+      with:
+        name: windows-source
+        path: C:\TBuild
+
+    # A short fixed path: prepare.py puts it in its cache keys, and some
+    # libraries break on long ones.
+    - name: Unpack the source
+      shell: cmd
+      run: |
+        cd /d C:\TBuild
+        C:\Windows\System32\tar.exe -xf windows-source.tar.gz || exit /b 1
+        del windows-source.tar.gz
+        if not exist Libraries\win64 mkdir Libraries\win64
+        if not exist ThirdParty mkdir ThirdParty
+
+    # Upstream's toolset (docs/building-win.md): 14.44, the last with Windows 7.
+    - name: Compiler environment
+      shell: pwsh
+      run: |
+        $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+        $sdk = [regex]::Match((Get-Content C:\TBuild\tdesktop\docs\building-win.md -Raw), '\*\*([\d.]+)\*\* SDK version').Groups[1].Value
+        "Visual Studio: $vs, SDK: $sdk"
+        $bat = "$env:RUNNER_TEMP\env.bat"
+        "@call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" $sdk -vcvars_ver=14.44 || exit /b 1`r`n@set" | Set-Content $bat
+        $lines = & $bat
+        if ($LASTEXITCODE) { $lines; throw 'vcvars64 failed' }
+        foreach ($line in $lines) {
+          if ($line -match '^([A-Za-z_][^=]*)=(.*)$' -and [Environment]::GetEnvironmentVariable($Matches[1]) -cne $Matches[2]) {
+            "$($Matches[1])=$($Matches[2])" | Add-Content $env:GITHUB_ENV
+          }
+        }
+
+    - name: Compiler check, build settings
+      shell: pwsh
+      run: |
+        "cl: $((Get-Command cl.exe).Source)"
+        if ($env:Platform -ne 'x64') { throw "Platform is '$env:Platform'" }
+        git config --global user.email 'ci@localhost'
+        git config --global user.name 'ci'
+        nuget sources Disable -Name 'Microsoft Visual Studio Offline Packages'
+        nuget sources Add -Name nuget-v3 -Source https://api.nuget.org/v3/index.json
+        # As upstream's CI: no debug info in the libraries' Debug halves, which
+        # nothing here ships and which would fill the disk.
+        Get-ChildItem "$env:ProgramFiles\CMake\share\cmake*\Modules\Platform\Windows-MSVC.cmake" | ForEach-Object {
+          (Get-Content $_) | ForEach-Object {
+            if ($_ -match 'CMAKE_\$\{lang\}_FLAGS_DEBUG_INIT') { $_.Replace('${_Zi}', '') } else { $_ }
+          } | Set-Content $_
+        }
+        exit 0
+
+    - uses: actions/cache/restore@v4
+      with:
+        path: |
+          C:\TBuild\Libraries
+          C:\TBuild\ThirdParty
+        key: windows-libs-${{ inputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+        restore-keys: |
+          windows-libs-${{ inputs.key }}-
+          windows-libs-
+
+    - name: Libraries
+      id: prepare
+      shell: cmd
+      env:
+        CARGO_INCREMENTAL: '0'
+        PYTHONIOENCODING: utf-8
+      run: python "%GITHUB_WORKSPACE%\desktop\windows\prepare-libs.py" C:\TBuild --soft ${{ inputs.soft }} --hard ${{ inputs.hard }}
+
+    # Upstream's own pruning (headers, .lib and what later stages read), so the
+    # cache stays far below GitHub's 10 GB per repository.
+    - name: Prune for the cache
+      if: always() && steps.prepare.outputs.built != '' && steps.prepare.outputs.built != '0'
+      shell: bash
+      run: |
+        bash /c/TBuild/tdesktop/Telegram/build/prune_libraries.sh /c/TBuild/Libraries/win64 tdesktop_rust/out \
+          -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' \
+          -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' \
+          -o -path '*/patches/*' -o -path '*/nv-codec-headers/*' -o -path '*/src/wallet_engine/*'
+        du -sh /c/TBuild/Libraries /c/TBuild/ThirdParty
+        df -h /c
+
+    - uses: actions/cache/save@v4
+      id: save
+      if: always() && steps.prepare.outputs.built != '' && steps.prepare.outputs.built != '0'
+      with:
+        path: |
+          C:\TBuild\Libraries
+          C:\TBuild\ThirdParty
+        key: windows-libs-${{ inputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+
+    # Each one contains the one before it; keeping them all would push the
+    # Linux and Android caches out of the 10 GB.
+    - name: Delete the caches this one replaces
+      if: always() && steps.save.outcome == 'success' && inputs.token != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        GH_REPO: ${{ github.repository }}
+        KEEP: windows-libs-${{ inputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+      run: |
+        list() { gh cache list --ref "$GITHUB_REF" --key windows-libs- --limit 100 --json id,key,sizeInBytes "$@"; }
+        list --jq '.[] | "\(.key) \(.sizeInBytes / 1048576 | floor) MB"'
+        # only when the new one is really there
+        list --jq '.[].key' | tr -d '\r' | grep -qxF "$KEEP" || { echo "::warning::new cache not listed, older ones kept"; exit 0; }
+        list --jq ".[] | select(.key != \"$KEEP\") | .id" | tr -d '\r' | while read -r id; do
+          gh cache delete "$id" || true
+        done
