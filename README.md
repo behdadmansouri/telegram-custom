@@ -34,6 +34,10 @@ published there with its checksum and the patch list (with line counts) it was b
 | 8 logged-in accounts, no Premium needed (stock: 3, or 4 / 6 with Premium) | ✓ | ✓ |
 | Photos with different captions each go out as their own message, not an album that hides the captions | ✓ | |
 | Media trust: in chats you have not come to trust, media waits for a tap (no auto-download, network thumbnails, autoplay or story preload) and calls stay on Telegram's relay | ✓ | ✓ |
+| No reading reports: Telegram is not told how long you looked at a channel post or what you tapped in it | ✓ | ✓ |
+| No SIM reports (carrier, country, SIM state), whatever the server asks for | ✓ | |
+| Message widgets (small programs bots put in a chat) run only after a tap | ✓ | ✓ |
+| Money / Wallet entry and the AI rewrite button hidden; per-chat auto-rewrite off | ✓ | ✓ |
 
 Beyond the patches, the build changes only identity: package / app id, name, a purple icon, its own
 signing key and its own `api_id` (see [`android/customize.sh`](android/customize.sh),

@@ -1,6 +1,8 @@
 # Trust model: design
 
-Plan item: [plan.md](plan.md) → batch 2 step 5. Revised after [critique 1](archive/2026-10-25-trust-critique-1.md) and [critique 2](archive/2026-10-25-trust-critique-2.md). Pins read: Android DrKLO `0aae9598` (13.0.3), desktop tdesktop `v7.2.5`. Paths are relative to `TMessagesProj/src/main/java/org/telegram/` (Android) and `Telegram/SourceFiles/` (desktop). ✓ = verified in source at the pin; ~ = inferred (reasoned from nearby code, not traced end to end). "Cn" points at critique objection n.
+**Status (2026-12-23):** desktop shipped on `main` as patch 0009 (what differs from this design: [desktop log](archive/2026-10-25-trust-desktop.md)). Android is ported to 13.4.6 as patch 0013 on `feat/trust-android-13.4.6`, not merged: it waits for a try on the phone ([Android log](archive/2026-10-25-trust-android.md)). `feat/trust-android` is the 13.0.3 original.
+
+Plan item: [Plan_telegram_custom.md](Plan_telegram_custom.md) → batch 2 step 5. Revised after [critique 1](archive/2026-10-25-trust-critique-1.md) and [critique 2](archive/2026-10-25-trust-critique-2.md). Pins read: Android DrKLO `0aae9598` (13.0.3), desktop tdesktop `v7.2.5`. Paths are relative to `TMessagesProj/src/main/java/org/telegram/` (Android) and `Telegram/SourceFiles/` (desktop). ✓ = verified in source at the pin; ~ = inferred (reasoned from nearby code, not traced end to end). "Cn" points at critique objection n.
 
 ## 0. 🧱 v1 build list (go straight down it)
 

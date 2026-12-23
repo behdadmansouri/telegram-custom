@@ -2,34 +2,36 @@
 
 ## ⚡ Next up
 - [ ] 🧍 **Fix the channel id: Telegram answers "chat not found"** `S`: the `TELEGRAM_*` secrets are set, but the post was refused; plain `@name` or the `-100…` id, bot an admin with Post messages, then Actions → announce re-posts 13.0.3: [USAGE.md](USAGE.md) → announcements
-- [ ] 🧍 **Delete the stale `TG_BOT_TOKEN` and `TG_CHANNEL` repo secrets** `S`: replaced by `TELEGRAM_*`; `TG_CHANNEL` held a placeholder
-- [ ] 🧍 **Turn on the laptop's daily update** `S`: run `desktop/auto-update.sh --enable` once (my attempt was blocked as unapproved persistence)
+- [ ] 🧍 **Laptop: turn on the daily update, then look at Telegram Custom for 2 minutes** `S`: run `desktop/auto-update.sh --enable` once (my attempt was blocked as unapproved persistence). It already starts from its own app-menu entry (running 7.5.2, 2026-12-23). Look for:
+  1) the purple icon; ☰ → Ghost mode; right-click a folder tab → Hide unread counter.
+  2) ☰ footer reads "Version 7.5.2 · b<run> – About"; the number matches the release tag's `-b<run>`.
+  3) A bot's widget shows "Click to run", and scrolling or long-pressing over it still works.
+  4) No Money entry in ☰, and no AI button in the message field with 3+ lines typed.
+- [ ] 🧍 **Phone: install Obtainium, add this repo, then look at TG Custom for 5 minutes** `S`: steps in [USAGE.md](USAGE.md) → android. Points 3 to 7 need a release newer than 13.2.2, the newest on 2026-12-23. Look for:
+  1) It installs next to the official app as TG Custom, purple icon.
+  2) No ads; Settings → Ghost mode row; long-press a folder tab → Hide unread counter; locked emoji gone from the picker.
+  3) Settings footer ends "· TG Custom b<run>"; the number matches the release tag's `-b<run>`.
+  4) Attach → album name at top → long-press e.g. Documents; it reads "· hidden" and its photos leave All media.
+  5) Long-press send → Send and move to trash; after the upload one Android dialog asks to trash the originals.
+  6) A bot's widget shows "Tap to run the widget", and scrolling or long-pressing over it still works.
+  7) No Wallet entry in Settings, and no AI button in the message field with 3+ lines typed.
 - [ ] 🤖 **Delete `~/.local/share/TelegramCustom.bak-7.2.5-20261223`** `S`: the profile from before 7.5.2 (784 MB); after a week of 7.5.2 working
-- [ ] 🧍 **Install Obtainium on the phone and add this repo** `S`: steps in [USAGE.md](USAGE.md) → android
-- [ ] 🤖 **Batch-2 patches** `M`: build number in the menus, captioned photos auto-ungroup, 8 accounts: batch 2 step 4
-- [ ] 🤖 **Trust model** `L` `think`: trusted chats load media, untrusted load nothing: [docs/trust.md](docs/trust.md)
-- [ ] 🤖 **"What's custom" section** `L`: a card per patch with before/after: batch 2 step 7
+- [ ] 🤖 **Trust model on Android** `L` `think`: desktop has it; port `feat/trust-android` from 13.0.3 to the current base: [docs/trust.md](docs/trust.md)
+- [ ] 🤖 **"What's custom" page, desktop: build it, look at it, merge** `S`: patch 0014 on `feat/whats-custom`, never built or run yet; Actions → desktop on that branch, then ☰ → What's custom; merging to `main` publishes a Release
+- [ ] 🤖 **"What's custom" page, Android** `M`: same card file, new screen: `docs/whats-custom.md` on that branch, "as built" → For Android
 - [ ] 🤖 **Spy essentials (desktop)** `L`: keep deleted + edited messages; storage question below
 - [ ] 🤖 **Message filters (desktop)** `L`: regex hide rules + hide-everything-from list
 
 ## 🔍 Verification
-- [ ] 🧍 **Desktop: Telegram Custom launches with the purple icon, separate from the official app** - app menu → Telegram Custom. ☰ → Ghost mode; right-click a folder tab → Hide unread counter.
 - [ ] 🤖 **The laptop runs the newest desktop Release, with no build tree** - `desktop/install.sh --release` says "up to date"; `~/.cache/telegram-custom` absent.
-- [ ] 🧍 **The APK installs next to the official app as TG Custom, purple icon** - GitHub → Actions → android → newest run → artifact. Log in only after the api_id step.
-- [ ] 🧍 **Android features work** - no ads; Settings → Ghost mode row; long-press a folder tab → Hide unread counter; locked emoji gone from the picker.
-
-- [ ] 🧍 **Gallery: a hidden folder drops out of All media** - attach → album name at top → long-press e.g. Documents; it reads "· hidden" and its photos leave All media.
-- [ ] 🧍 **Send and move to trash** - long-press send → Send and move to trash; after the upload one Android dialog asks to trash the originals.
-- [ ] 🧍 **Build number shows after the version** - Android: Settings footer ends "· TG Custom b<run>"; desktop: ☰ footer reads "Version 7.2.5 · b<run> – About". The number matches the release tag's `-b<run>`.
-
 - [ ] 🤖 **Upstream bumps land by themselves** - Actions → upstream daily run; a new `update to X` shows up as a Release, or as an issue when a patch broke.
 - [ ] 🤖 **Each `main` release has an attestation and a channel post** - `gh attestation verify` on the APK; the post in the channel.
 
 ## 🤔 Needs your call
-- [ ] 🧍 **More hardening: which of these?** `S`: typing previews, secret-chat previews, static stickers in untrusted chats, local drafts, no Google libs: [plan](docs/plan.md) → batch 2 step 6
-- [ ] 🧍 **Back up `.secrets/`** `S`: the Android signing key; lose it and every update needs an uninstall
+- [ ] 🧍 **News feed: try it, then say if it goes** `S`: kept for now (2026-12-23), you will probably want it removed; its ads and reading reports are already cut: [what it sends](docs/upstream-privacy.md)
+- [ ] 🧍 **More hardening: which of these?** `S`: typing previews, secret-chat previews, static stickers in untrusted chats, local drafts, no Google libs: [plan](docs/Plan_telegram_custom.md) → batch 2 step 6
 - [ ] 🧍 **Spy essentials: encrypt the saved deleted messages?** `S` `think`: my pick is encrypted under the local passcode (AyuGram keeps them in plaintext)
 
 ## 📋 Backlog
 - [ ] 🤖 **Patch: no media auto-play or preview from non-contacts** `M`: for an old phone with frozen drivers, where media from strangers is the main remote route
-- [ ] 🤖 **Desktop: send and move to trash** `M`: right-click send in the file box; files go to the desktop trash after upload
+- [ ] 🤖 **Desktop: send and move to trash: try it, then merge** `S`: patch 0013 on `feat/desktop-send-trash`, build it from Actions → desktop; merging to `main` publishes a Release

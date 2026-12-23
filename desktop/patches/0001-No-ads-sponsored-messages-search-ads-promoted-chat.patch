@@ -9,6 +9,18 @@ Subject: [PATCH] No ads: sponsored messages, search ads, promoted chat
  Telegram/SourceFiles/data/components/sponsored_messages.cpp | 2 ++
  3 files changed, 5 insertions(+), 2 deletions(-)
 
+diff --git a/Telegram/SourceFiles/api/api_news_feed.cpp b/Telegram/SourceFiles/api/api_news_feed.cpp
+index 8b64d3b..83c486d 100644
+--- a/Telegram/SourceFiles/api/api_news_feed.cpp
++++ b/Telegram/SourceFiles/api/api_news_feed.cpp
+@@ -352,6 +352,7 @@ void NewsFeed::requestForYou(int limit) {
+ }
+ 
+ void NewsFeed::requestAds(Fn<void(Data::SponsoredForNews&&)> done) {
++	_adsFinished = true; // telegram-custom: no ads in News
+ 	if (_adsRequestId || _adsFinished || !_query.isEmpty()) {
+ 		return;
+ 	}
 diff --git a/Telegram/SourceFiles/api/api_peer_search.cpp b/Telegram/SourceFiles/api/api_peer_search.cpp
 index 636d4bc8f..fc969933f 100644
 --- a/Telegram/SourceFiles/api/api_peer_search.cpp

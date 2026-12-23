@@ -1,6 +1,8 @@
 # what's custom 🃏
 
-Design for [plan.md](plan.md) batch 2 step 7: a section in each client with one card per patch. Each card holds a before/after glyph, one line, its toggle where it has one, and a "Show me" button that jumps to where the feature lives. Anchors are stock Android 13.0.3 (`0aae9598`) and tdesktop 7.2.5 (the full release tarball, submodules included, so lib_ui palette and style names were checked too), read 2026-10-25. "After 0004" means the line patch 0004 (Ghost mode) inserts next to that stock line. Patch set: `origin/batch-2` (Android 0001-0009, desktop 0001-0008). Revised after [critique 1](archive/2026-10-25-whats-custom-critique-1.md). Nothing built.
+**Status (2026-12-23):** design only, nothing built. Before starting: re-check the anchors against the current bases, take the next free patch number (0010-0012 are taken on both platforms), and add cards for the patches that came after this was written (reading and SIM reports, Money/AI buttons, widgets on tap).
+
+Design for [Plan_telegram_custom.md](Plan_telegram_custom.md) batch 2 step 7: a section in each client with one card per patch. Each card holds a before/after glyph, one line, its toggle where it has one, and a "Show me" button that jumps to where the feature lives. Anchors are stock Android 13.0.3 (`0aae9598`) and tdesktop 7.2.5 (the full release tarball, submodules included, so lib_ui palette and style names were checked too), read 2026-10-25. "After 0004" means the line patch 0004 (Ghost mode) inserts next to that stock line. Patch set: `origin/batch-2` (Android 0001-0009, desktop 0001-0008). Revised after [critique 1](archive/2026-10-25-whats-custom-critique-1.md). Nothing built.
 
 ## 0. 🧱 v1 build list (go straight down it)
 

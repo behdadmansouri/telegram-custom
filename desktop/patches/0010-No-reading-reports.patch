@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Bmans <24507877+behdadmansouri@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 06:55:55 -0500
+Subject: [PATCH] No reading reports
+
+---
+ Telegram/SourceFiles/api/api_feed_events.cpp  | 8 +++++---
+ Telegram/SourceFiles/api/api_read_metrics.cpp | 3 +++
+ 2 files changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/Telegram/SourceFiles/api/api_feed_events.cpp b/Telegram/SourceFiles/api/api_feed_events.cpp
+index 234421120..ca48a5c10 100644
+--- a/Telegram/SourceFiles/api/api_feed_events.cpp
++++ b/Telegram/SourceFiles/api/api_feed_events.cpp
+@@ -169,7 +169,7 @@ FeedEvents::FeedEvents(not_null<ApiWrap*> api)
+ 	auto aged = false;
+ 	for (auto &event : events) {
+ 		if (!IsRating(event)) {
+-			_pending.push_back(std::move(event));
++			aged = true; // telegram-custom: an earlier build's reports are dropped
+ 		} else if (EventEnd(event) > oldest) {
+ 			_ratings.push_back(std::move(event));
+ 		} else {
+@@ -238,8 +238,7 @@ uint64 FeedEvents::hold(const FeedEvent &event) {
+ 
+ uint64 FeedEvents::hold(const FeedEvent &event, TimeId eventTime) {
+ 	const auto id = NewRandomId();
+-	_held.emplace(id, Serialize(event, eventTime, std::nullopt, id));
+-	saveHeld();
++	// telegram-custom: nothing is held, only a like or a dislike goes out.
+ 	return id;
+ }
+ 
+@@ -271,6 +270,9 @@ bool FeedEvents::repeated(const FeedEvent &event) {
+ }
+ 
+ void FeedEvents::push(MTPInputFeedEvent &&event) {
++	if (!IsRating(event)) {
++		return; // telegram-custom: no taps, opens or views to the server
++	}
+ 	if (IsRating(event)) {
+ 		_ratings.push_back(event);
+ 		sendRating(event);
+diff --git a/Telegram/SourceFiles/api/api_read_metrics.cpp b/Telegram/SourceFiles/api/api_read_metrics.cpp
+index abdcb01f9..a44185bad 100644
+--- a/Telegram/SourceFiles/api/api_read_metrics.cpp
++++ b/Telegram/SourceFiles/api/api_read_metrics.cpp
+@@ -74,6 +74,9 @@ ReadMetrics::ReadMetrics(not_null<ApiWrap*> api)
+ void ReadMetrics::add(
+ 		not_null<PeerData*> peer,
+ 		FinalizedReadMetric metric) {
++	if (true) {
++		return; // telegram-custom: no reading times to the server
++	}
+ 	_pending[peer].push_back(metric);
+ 	if (!_timer.isActive()) {
+ 		_timer.callOnce(kSendTimeout);
+-- 
+2.56.1
+
