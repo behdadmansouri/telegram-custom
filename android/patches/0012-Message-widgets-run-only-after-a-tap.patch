@@ -1,0 +1,214 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Bmans <24507877+behdadmansouri@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 06:55:21 -0500
+Subject: [PATCH] Message widgets run only after a tap
+
+---
+ .../ui/Components/BotProfileWidgetPage.java   |  9 ++++-
+ .../ui/Components/RichWidgetBlock.java        | 11 ++++++
+ .../ui/Components/WidgetInlinePreview.java    |  6 +++
+ .../ui/Components/WidgetSandboxPlayer.java    | 39 +++++++++++++++++++
+ .../telegram/utils/twidget/WidgetMedia.java   |  3 +-
+ .../utils/twidget/WidgetSandboxMessage.java   | 12 +++++-
+ 6 files changed, 77 insertions(+), 3 deletions(-)
+
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/BotProfileWidgetPage.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/BotProfileWidgetPage.java
+index 61e985c..51ab034 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/BotProfileWidgetPage.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/BotProfileWidgetPage.java
+@@ -147,7 +147,7 @@ public class BotProfileWidgetPage extends FrameLayout implements WidgetSandboxPl
+ 
+     /** The widget has drawn what it builds on load (or there is none to wait for): the opening may reveal it. */
+     public boolean hasLoadedFrame() {
+-        return message == null || message.hasLoadedFrame() || message.failure() != null;
++        return message == null || !message.isAllowed() || message.hasLoadedFrame() || message.failure() != null;
+     }
+ 
+     private void startIfReady() {
+@@ -165,6 +165,13 @@ public class BotProfileWidgetPage extends FrameLayout implements WidgetSandboxPl
+         widgetView.invalidate();
+     }
+ 
++    // telegram-custom: a widget waits for a tap.
++    @Override
++    public void onWidgetAllowed() {
++        stop();
++        startIfReady();
++    }
++
+     private void stop() {
+         if (!shown) return;
+         shown = false;
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/RichWidgetBlock.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/RichWidgetBlock.java
+index c62fc21..83c398d 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/RichWidgetBlock.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/RichWidgetBlock.java
+@@ -314,6 +314,17 @@ public final class RichWidgetBlock extends RichMessageLayout.RichBlock
+         run();
+     }
+ 
++    // telegram-custom: a widget waits for a tap.
++    @Override
++    public boolean widgetRunsOnTap() {
++        return !WidgetMedia.isPreview(embed.url);
++    }
++
++    @Override
++    public void onWidgetAllowed() {
++        restartWidget();
++    }
++
+     /** UI: a newer layout of the message took the widget: this one keeps showing its frames only. */
+     public void demote() {
+         if (!running || player == null) return;
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/WidgetInlinePreview.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/WidgetInlinePreview.java
+index 5613489..78e3267 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/WidgetInlinePreview.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/WidgetInlinePreview.java
+@@ -89,6 +89,12 @@ public final class WidgetInlinePreview implements WidgetSandboxPlayer.Host {
+         canvas.restore();
+     }
+ 
++    // telegram-custom: a tap here sends the result, so the preview never runs.
++    @Override
++    public boolean widgetRunsOnTap() {
++        return false;
++    }
++
+     @Override
+     public void onWidgetResized() {
+         view.requestLayout();
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/WidgetSandboxPlayer.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/WidgetSandboxPlayer.java
+index e6bcc10..08f3640 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/WidgetSandboxPlayer.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/WidgetSandboxPlayer.java
+@@ -41,6 +41,12 @@ public final class WidgetSandboxPlayer {
+ 
+         /** The CSS cursor over the widget for the mouse pointer: "pointer", "text", …; "auto" for the default. */
+         default void setCursor(String cursor) {}
++
++        /** telegram-custom: a tap may run the widget (not in a preview, where a tap picks the result). */
++        default boolean widgetRunsOnTap() { return true; }
++
++        /** telegram-custom: the widget was tapped for the first time: start it. */
++        default void onWidgetAllowed() {}
+     }
+ 
+     /** How long a press waits for the widget's claim before it counts as none (docs/sdk-v1.md §5.5). */
+@@ -92,6 +98,9 @@ public final class WidgetSandboxPlayer {
+     private float pressX, pressY, lastX, lastY;
+     // The width the widget was last drawn at, px: the arbiter's x is from the leading edge.
+     private int drawnWidth;
++    // telegram-custom: a press on a widget not run yet may still be the tap that runs it.
++    private boolean tapToRun;
++    private float tapX, tapY;
+ 
+     public WidgetSandboxPlayer(Host host, float density) {
+         this.host = host;
+@@ -192,6 +201,10 @@ public final class WidgetSandboxPlayer {
+         // A preview has no placeholder: the running layout shows it.
+         if (previewing) return false;
+         if (message != null) message.ensureDisplayList();
++        if (message != null && !message.isAllowed()) { // telegram-custom
++            canvas.drawText(host.widgetRunsOnTap() ? "▶ Tap to run the widget" : "Widget", 12 * density, 28 * density, placeholderPaint);
++            return false;
++        }
+         String failure = message == null ? null : message.failure();
+         canvas.drawText(
+                 LocaleController.getString(failure == null ? R.string.WidgetLoading : R.string.WidgetLoadFailed),
+@@ -458,6 +471,7 @@ public final class WidgetSandboxPlayer {
+      */
+     public boolean onTouchEvent(MotionEvent event) {
+         int masked = event.getActionMasked();
++        if (message != null && !previewing && !message.isAllowed()) return onTapToRun(event, masked); // telegram-custom
+         // The release of an open press goes through even while the widget restarts: it ends what the DOWN began.
+         boolean ending = pressOpen && (masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL);
+         if (message == null || previewing || !message.scriptsRunning() && !ending) return false;
+@@ -568,6 +582,31 @@ public final class WidgetSandboxPlayer {
+         return true;
+     }
+ 
++    /** telegram-custom: a short press that stays in place runs the widget; a scroll, a swipe or a hold stays the chat's. */
++    private boolean onTapToRun(MotionEvent event, int masked) {
++        if (!host.widgetRunsOnTap()) return false;
++        if (masked == MotionEvent.ACTION_DOWN) {
++            tapToRun = true;
++            tapX = event.getX();
++            tapY = event.getY();
++            return true;
++        }
++        if (!tapToRun) return false;
++        if (masked == MotionEvent.ACTION_CANCEL || masked == MotionEvent.ACTION_POINTER_DOWN
++                || Math.hypot(event.getX() - tapX, event.getY() - tapY) > 10 * density
++                || event.getEventTime() - event.getDownTime() >= android.view.ViewConfiguration.getLongPressTimeout()) {
++            tapToRun = false;
++            return false;
++        }
++        if (masked == MotionEvent.ACTION_UP) {
++            tapToRun = false;
++            message.allow();
++            host.onWidgetAllowed();
++            host.invalidateWidget();
++        }
++        return true;
++    }
++
+     // ── a mouse over the widget ──
+ 
+     /**
+diff --git a/TMessagesProj/src/main/java/org/telegram/utils/twidget/WidgetMedia.java b/TMessagesProj/src/main/java/org/telegram/utils/twidget/WidgetMedia.java
+index 20b46e8..8d36fb4 100644
+--- a/TMessagesProj/src/main/java/org/telegram/utils/twidget/WidgetMedia.java
++++ b/TMessagesProj/src/main/java/org/telegram/utils/twidget/WidgetMedia.java
+@@ -519,6 +519,7 @@ public final class WidgetMedia {
+         AndroidUtilities.runOnUIThread(() -> {
+             Entry entry = entries.get(url);
+             if (entry == null || entry.message == null) return;
++            if (!entry.message.isAllowed()) return; // telegram-custom: not run off screen before its tap
+             if (measuring.contains(entry)) {
+                 // A newer layout of another width (the chat's side menu, a rotation): the run goes on at it.
+                 entry.measureWidthPx = widthPx;
+@@ -604,7 +605,7 @@ public final class WidgetMedia {
+         for (Entry entry : entries.values()) {
+             WidgetSandboxMessage message = entry.message;
+             RichWidgetBlock block = entry.owner;
+-            if (entry.shown == 0 || message == null || block == null || entry.dead || message.hasLoadedFrame()) continue;
++            if (entry.shown == 0 || message == null || !message.isAllowed() || block == null || entry.dead || message.hasLoadedFrame()) continue;
+             String source = heightSource(entry.url, message, block.widthPx());
+             if (source.equals("placeholder") || source.startsWith("cache of width")) return false;
+         }
+diff --git a/TMessagesProj/src/main/java/org/telegram/utils/twidget/WidgetSandboxMessage.java b/TMessagesProj/src/main/java/org/telegram/utils/twidget/WidgetSandboxMessage.java
+index 3f5e659..15c6702 100644
+--- a/TMessagesProj/src/main/java/org/telegram/utils/twidget/WidgetSandboxMessage.java
++++ b/TMessagesProj/src/main/java/org/telegram/utils/twidget/WidgetSandboxMessage.java
+@@ -81,6 +81,7 @@ public final class WidgetSandboxMessage implements WidgetSandboxSession.Listener
+     // A widget off screen is hidden from its start (docs/sdk-v1.md §2.7): its load scripts run, its frames
+     // and full-rate timers wait until it is shown. What it builds on load is still laid out and painted.
+     private boolean dark, visible, active, paused;
++    private boolean allowed; // telegram-custom: tapped, so its code may run
+     private int sessions;
+     // The session whose loaded frame was told (Events#onLoadedFrame).
+     private int loadedFrameSession;
+@@ -202,9 +203,18 @@ public final class WidgetSandboxMessage implements WidgetSandboxSession.Listener
+         this.events = events;
+     }
+ 
++    /** telegram-custom, UI: a widget runs nothing before the user's tap on it. */
++    public boolean isAllowed() {
++        return allowed;
++    }
++
++    public void allow() {
++        allowed = true;
++    }
++
+     /** UI: runs the widget's scripts, starting a new session when the old one was unloaded. */
+     public void activate() {
+-        if (active) return;
++        if (active || !allowed) return;
+         // Kill switch: nothing starts, the last frame (if any) stays as it is.
+         if (WidgetSandboxSession.disabledByConfig()) return;
+         active = true;
+-- 
+2.56.1
+
