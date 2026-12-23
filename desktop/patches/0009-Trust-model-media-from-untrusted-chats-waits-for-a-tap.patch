@@ -33,7 +33,7 @@ settings under Advanced -> Automatic media download -> Media trust.
  .../dialogs/ui/dialogs_news_row.cpp           |  17 +-
  Telegram/SourceFiles/history/history.cpp      |   2 +
  .../view/media/history_view_document.cpp      |   9 +-
- .../history/view/media/history_view_gif.cpp   |  13 +-
+ .../history/view/media/history_view_gif.cpp   |  19 +-
  .../view/media/history_view_sticker.cpp       |  13 +-
  .../view/media/history_view_web_page.cpp      |   5 +-
  .../iv_markdown_history_view_media.cpp        |   5 +
@@ -41,7 +41,7 @@ settings under Advanced -> Automatic media download -> Media trust.
  .../ui/image/image_location_factory.cpp       |   4 +
  .../SourceFiles/window/section_widget.cpp     |   7 +-
  .../SourceFiles/window/window_peer_menu.cpp   |  14 +
- 24 files changed, 1009 insertions(+), 18 deletions(-)
+ 24 files changed, 1014 insertions(+), 19 deletions(-)
  create mode 100644 Telegram/SourceFiles/custom/custom_trust.cpp
  create mode 100644 Telegram/SourceFiles/custom/custom_trust.h
  create mode 100644 Telegram/SourceFiles/custom/custom_trust_rules.h
@@ -125,10 +125,10 @@ index b1b6a49ab..5c8ba8172 100644
  			.enableNS = true,
  			.enableAGC = true,
 diff --git a/Telegram/SourceFiles/custom/custom_settings.cpp b/Telegram/SourceFiles/custom/custom_settings.cpp
-index 425da95c5..21469a449 100644
+index 33115caba..39b5817da 100644
 --- a/Telegram/SourceFiles/custom/custom_settings.cpp
 +++ b/Telegram/SourceFiles/custom/custom_settings.cpp
-@@ -45,7 +45,12 @@ void Save() {
+@@ -43,7 +43,12 @@ void Save() {
  	for (const auto id : Get().hiddenFolderCounters) {
  		list.push_back(int(id));
  	}
@@ -139,8 +139,8 @@ index 425da95c5..21469a449 100644
 +		object = QJsonDocument::fromJson(old.readAll()).object();
 +	}
  	object.insert(u"hiddenFolderCounters"_q, list);
- 	object.insert(u"ghostMode"_q, Get().ghostMode);
  
+ 	// Atomic: a crash mid-write can't truncate the old file.
 diff --git a/Telegram/SourceFiles/custom/custom_trust.cpp b/Telegram/SourceFiles/custom/custom_trust.cpp
 new file mode 100644
 index 000000000..ea0cf012d
@@ -1198,7 +1198,7 @@ index 4850bd972..c1197810b 100644
  					&& _photoMedia->autoLoadThumbnailAllowed(context));
  			if (loadThumbnail) {
 diff --git a/Telegram/SourceFiles/data/data_stories.cpp b/Telegram/SourceFiles/data/data_stories.cpp
-index 772821bde..bdaf59653 100644
+index 8231c64c2..8d2a7ae91 100644
 --- a/Telegram/SourceFiles/data/data_stories.cpp
 +++ b/Telegram/SourceFiles/data/data_stories.cpp
 @@ -6,6 +6,7 @@ For license and copyright information please follow this link:
@@ -1206,10 +1206,10 @@ index 772821bde..bdaf59653 100644
  */
  #include "data/data_stories.h"
 +#include "custom/custom_trust.h" // telegram-custom
- #include "custom/custom_settings.h" // telegram-custom
  
  #include "apiwrap.h"
-@@ -2640,6 +2641,11 @@ void Stories::startPreloading(not_null<Story*> story) {
+ #include "base/const_string.h"
+@@ -2630,6 +2631,11 @@ void Stories::startPreloading(not_null<Story*> story) {
  	Expects(!_preloaded.contains(story->fullId()));
  
  	const auto id = story->fullId();
@@ -1324,7 +1324,7 @@ index 8a64b8afe..c236909e9 100644
  	if (_data->isSvgImage()) {
  		_dataMedia->goodThumbnailWanted();
 diff --git a/Telegram/SourceFiles/history/view/media/history_view_gif.cpp b/Telegram/SourceFiles/history/view/media/history_view_gif.cpp
-index cf215be6b..f041d800c 100644
+index cf215be6b..fc06b5b42 100644
 --- a/Telegram/SourceFiles/history/view/media/history_view_gif.cpp
 +++ b/Telegram/SourceFiles/history/view/media/history_view_gif.cpp
 @@ -6,6 +6,7 @@ For license and copyright information please follow this link:
@@ -1366,17 +1366,27 @@ index cf215be6b..f041d800c 100644
  		if (_videoCoverMedia) {
  			_videoCover->load(Data::PhotoSize::Small, _realParent->fullId());
  		} else {
-@@ -2084,7 +2087,9 @@ void Gif::ensureDataMediaCreated() const {
+@@ -2084,12 +2087,18 @@ void Gif::ensureDataMediaCreated() const {
  void Gif::dataMediaCreated() const {
  	Expects(_dataMedia != nullptr);
  
 -	if (_videoCoverMedia) {
++	// telegram-custom: goodThumbnail() asserts this flag on every draw. It only
++	// reads or generates locally, so it is set for untrusted chats as well.
++	if (!_videoCoverMedia) {
++		_dataMedia->goodThumbnailWanted();
++	}
 +	if (!Custom::Allows(_realParent)) {
 +		// telegram-custom: untrusted chat, nothing from the network
 +	} else if (_videoCoverMedia) {
  		_videoCoverMedia->wanted(
  			Data::PhotoSize::Large,
  			_realParent->fullId());
+ 	} else {
+-		_dataMedia->goodThumbnailWanted();
+ 		_dataMedia->thumbnailWanted(_realParent->fullId());
+ 		if (!autoplayEnabled()) {
+ 			_dataMedia->videoThumbnailWanted(_realParent->fullId());
 diff --git a/Telegram/SourceFiles/history/view/media/history_view_sticker.cpp b/Telegram/SourceFiles/history/view/media/history_view_sticker.cpp
 index 568dc6c35..056ca40b2 100644
 --- a/Telegram/SourceFiles/history/view/media/history_view_sticker.cpp

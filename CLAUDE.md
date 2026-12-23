@@ -20,6 +20,7 @@ learned from AyuGram. Split out of `PC Manager ⚙️/` 2026-09-23.
 - **Windows** (2026-12-23): x64, same pin and patches as Linux, upstream's own library recipe. Patch 0015 holds
   every identity that could clash with the official app; its AppId GUID must equal the one in
   `desktop/windows/setup.iss`. Unsigned; never tell people to switch a protection off.
+- **No ghost mode** (user, 2026-12-23): Telegram's [API terms](https://core.telegram.org/api/terms) §1.4 name it as forbidden, and accounts on unofficial apps are watched. No patch may hide read, online or typing status, or keep self-destructing media.
 - **Stories and similar channels stay visible; themes stay stock** (user, 2026-09-23). Purple is the
   logo only, generated at build time, and shows because the app runs under its own id
   `org.telegram.desktop.custom` (launcher + icons installed under that name).

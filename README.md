@@ -49,7 +49,7 @@ folder. The app does not update itself: for a new version, run the newer install
 | No ads (sponsored messages, search ads, promoted chat) | ✓ | ✓ |
 | Premium-only custom emoji hidden instead of shown locked | ✓ | ✓ |
 | Hide the unread counter of chosen folders (long-press / right-click the folder tab) | ✓ | ✓ |
-| Ghost mode: no read receipts, typing status or online status | ✓ | ✓ |
+| Ghost mode: no read receipts, typing status or online status (being removed: Telegram's API terms forbid it) | ✓ | |
 | Notifications without the built-in few-second delay | | ✓ |
 | Hide gallery folders (e.g. Documents) from "All media" in the picker | ✓ | |
 | Send and move to trash: originals go to the system trash once uploaded | ✓ | |

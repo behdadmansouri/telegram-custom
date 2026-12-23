@@ -7,7 +7,7 @@ on:
     inputs:
       platform:
         type: choice
-        options: [android, desktop]
+        options: [android, desktop, linux, windows]
         default: android
 
 jobs:
@@ -32,7 +32,7 @@ jobs:
           # today's script, the release commit's patch list
           cp .github/announce.sh "$RUNNER_TEMP/announce.sh"
           git checkout -q "$(gh release view "$tag" --json targetCommitish -q .targetCommitish)"
-          gh release download "$tag" -p '*.apk' -p '*.tar.gz' -D "$RUNNER_TEMP/out"
+          gh release download "$tag" -p '*.apk' -p '*.tar.gz' -p '*.exe' -D "$RUNNER_TEMP/out"
 
       - name: Announce on Telegram
         env:

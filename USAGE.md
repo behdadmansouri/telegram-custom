@@ -16,7 +16,7 @@
 5. Launch **Telegram Custom** from the app menu. Its data lives in `~/.local/share/TelegramCustom`,
    separate from the official client, so it needs its own login.
 6. Broken build? `desktop/install.sh --rollback` swaps the previous one back.
-7. **Ghost mode:** ☰ menu → Ghost mode. **Folder counter:** right-click a folder tab → Hide/Show unread counter.
+7. **Folder counter:** right-click a folder tab → Hide/Show unread counter.
 8. **Media trust:** chat ⋮ menu → the trust line (state first, then the action, e.g. "Untrusted · Trust this chat"). Numbers and switches: Settings → Advanced → Automatic media download → Media trust.
 
 ## 🪟 windows
@@ -73,8 +73,8 @@ link, with what changed since the last release). Until both secrets exist the st
 notice and releases still publish. Setup:
 1. @BotFather → `/newbot` → keep the token it shows.
 2. Channel → Administrators → Add admin → the bot, with "Post messages".
-3. The channel id: a public channel is `@name` (plain `@`). A private one: forward any post from it
-   to @userinfobot, which replies with the id (`-100…`, minus sign included).
+3. The channel id: copy the link of any post in the channel (right-click it → Copy Message Link) and use that
+   link as it is. It works for a public and a private channel; `@name` and `-100…` work too.
 4. `gh secret set TELEGRAM_BOT_TOKEN -R behdadmansouri/telegram-custom` (paste at the prompt, so
    it stays out of shell history), then the same for `TELEGRAM_CHANNEL_ID`.
 5. Check it without a build: Actions → **announce** → Run workflow; it re-posts the newest release.
