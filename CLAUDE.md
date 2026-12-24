@@ -18,6 +18,7 @@ learned from AyuGram. Split out of `PC Manager ⚙️/` 2026-09-23.
   `desktop/install.sh --release`. A patch-writing source tree goes in `~/.cache/telegram-custom`
   (never under this folder: the space in "AI Projects" breaks gobject-introspection's libtool
   step) and is deleted once the patch is exported.
+- **No ghost mode** (user, 2026-12-23): Telegram's [API terms](https://core.telegram.org/api/terms) §1.4 name it as forbidden, and accounts on unofficial apps are watched. No patch may hide read, online or typing status, or keep self-destructing media.
 - **Stories and similar channels stay visible; themes stay stock** (user, 2026-09-23). Purple is the
   logo only, generated at build time, and shows because the app runs under its own id
   `org.telegram.desktop.custom` (launcher + icons installed under that name).

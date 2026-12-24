@@ -1,0 +1,379 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Bmans <24507877+behdadmansouri@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 09:50:17 -0500
+Subject: [PATCH] Premium & extras page: paid rows in one place, switches for
+ Money and News
+
+---
+ Telegram/CMakeLists.txt                       |   2 +
+ Telegram/SourceFiles/api/api_news_feed.cpp    |   6 ++
+ Telegram/SourceFiles/custom/custom_extras.cpp | 101 ++++++++++++++++++
+ Telegram/SourceFiles/custom/custom_extras.h   |  22 ++++
+ .../SourceFiles/custom/custom_settings.cpp    |  43 ++++++++
+ Telegram/SourceFiles/custom/custom_settings.h |  10 ++
+ .../settings/sections/settings_main.cpp       |  19 +++-
+ .../SourceFiles/window/window_main_menu.cpp   |   9 +-
+ 8 files changed, 209 insertions(+), 3 deletions(-)
+ create mode 100644 Telegram/SourceFiles/custom/custom_extras.cpp
+ create mode 100644 Telegram/SourceFiles/custom/custom_extras.h
+
+diff --git a/Telegram/CMakeLists.txt b/Telegram/CMakeLists.txt
+index e2ef779a6..03031b5c6 100644
+--- a/Telegram/CMakeLists.txt
++++ b/Telegram/CMakeLists.txt
+@@ -686,6 +686,8 @@ PRIVATE
+     chat_helpers/tabbed_selector.h
+     chat_helpers/ttl_media_layer_widget.cpp
+     chat_helpers/ttl_media_layer_widget.h
++    custom/custom_extras.cpp
++    custom/custom_extras.h
+     custom/custom_settings.cpp
+     custom/custom_settings.h
+     custom/custom_trust.cpp
+diff --git a/Telegram/SourceFiles/api/api_news_feed.cpp b/Telegram/SourceFiles/api/api_news_feed.cpp
+index 83c486d40..993c3fc59 100644
+--- a/Telegram/SourceFiles/api/api_news_feed.cpp
++++ b/Telegram/SourceFiles/api/api_news_feed.cpp
+@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
+ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ */
+ #include "api/api_news_feed.h"
++#include "custom/custom_settings.h" // telegram-custom
+ 
+ #include "api/api_news_settings.h"
+ #include "apiwrap.h"
+@@ -235,6 +236,9 @@ constexpr auto kVisitBackgroundTimeout = 5 * 60 * crl::time(1000);
+ } // namespace
+ 
+ bool NewsAvailable(not_null<Main::Session*> session) {
++	if (!Custom::ExtraShown(Custom::Extra::News)) { // telegram-custom
++		return false;
++	}
+ 	const auto value = session->appConfig().get<QString>(
+ 		u"news_feed"_q,
+ 		u"enabled"_q);
+@@ -247,6 +251,8 @@ rpl::producer<bool> NewsAvailableValue(not_null<Main::Session*> session) {
+ 	const auto weak = base::make_weak(session);
+ 	return rpl::merge(
+ 		session->appConfig().value(),
++		Custom::ExtraShownValue( // telegram-custom
++			Custom::Extra::News) | rpl::to_empty,
+ 		Data::AmPremiumValue(session) | rpl::to_empty
+ 	) | rpl::take_while([=] {
+ 		return weak != nullptr;
+diff --git a/Telegram/SourceFiles/custom/custom_extras.cpp b/Telegram/SourceFiles/custom/custom_extras.cpp
+new file mode 100644
+index 000000000..3531520a0
+--- /dev/null
++++ b/Telegram/SourceFiles/custom/custom_extras.cpp
+@@ -0,0 +1,101 @@
++// telegram-custom: see custom_extras.h.
++#include "custom/custom_extras.h"
++
++#include "custom/custom_settings.h"
++#include "lang/lang_keys.h"
++#include "main/main_session.h"
++#include "settings/sections/settings_main.h"
++#include "settings/settings_builder.h"
++#include "settings/settings_common_session.h"
++#include "ui/widgets/buttons.h"
++#include "ui/wrap/vertical_layout.h"
++#include "ui/vertical_list.h"
++#include "window/window_session_controller.h"
++
++#include "styles/style_menu_icons.h"
++#include "styles/style_settings.h"
++
++namespace Custom {
++namespace {
++
++using namespace Settings;
++using namespace Settings::Builder;
++
++class Extras final : public Settings::Section<Extras> {
++public:
++	Extras(
++		QWidget *parent,
++		not_null<Window::SessionController*> controller);
++
++	[[nodiscard]] rpl::producer<QString> title() override;
++
++};
++
++void AddSwitch(
++		SectionBuilder &builder,
++		Extra extra,
++		const QString &id,
++		rpl::producer<QString> title,
++		const style::icon *icon) {
++	const auto button = builder.addButton({
++		.id = id,
++		.title = std::move(title),
++		.icon = { icon },
++		.toggled = rpl::single(ExtraShown(extra)),
++		.keywords = { u"hide"_q, u"show"_q },
++	});
++	if (button) {
++		button->toggledChanges() | rpl::on_next([=](bool shown) {
++			SetExtraShown(extra, shown);
++		}, button->lifetime());
++	}
++}
++
++const auto kMeta = BuildHelper({
++	.id = Extras::Id(),
++	.parentId = Settings::MainId(),
++	.title = &tr::lng_premium_summary_title,
++	.icon = &st::menuIconPremium,
++}, [](SectionBuilder &builder) {
++	BuildPremiumRows(builder);
++	builder.addDivider();
++	builder.addSkip();
++	builder.addSubsectionTitle(rpl::single(u"Show in the app"_q));
++	AddSwitch(
++		builder,
++		Extra::Money,
++		u"extras/money"_q,
++		tr::lng_wallet_menu(),
++		&st::menuIconPayment);
++	AddSwitch(
++		builder,
++		Extra::News,
++		u"extras/news"_q,
++		tr::lng_menu_news(),
++		&st::menuIconNews);
++	builder.addSkip();
++	builder.addDividerText(rpl::single(
++		u"Off removes it from the menu. Telegram decides who gets Money and "
++		"News, so either can be missing even when it is on here."_q));
++});
++
++Extras::Extras(
++	QWidget *parent,
++	not_null<Window::SessionController*> controller)
++: Section(parent, controller) {
++	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
++	build(content, kMeta.build);
++	Ui::ResizeFitChild(this, content);
++}
++
++rpl::producer<QString> Extras::title() {
++	return rpl::single(u"Premium & extras"_q);
++}
++
++} // namespace
++
++Settings::Type ExtrasId() {
++	return Extras::Id();
++}
++
++} // namespace Custom
+diff --git a/Telegram/SourceFiles/custom/custom_extras.h b/Telegram/SourceFiles/custom/custom_extras.h
+new file mode 100644
+index 000000000..97e6f9a62
+--- /dev/null
++++ b/Telegram/SourceFiles/custom/custom_extras.h
+@@ -0,0 +1,22 @@
++// telegram-custom: Settings page "Premium & extras". Telegram's paid rows, moved
++// off the main settings list, and the switches for Money and News.
++#pragma once
++
++#include "settings/settings_type.h"
++
++namespace Settings::Builder {
++class SectionBuilder;
++} // namespace Settings::Builder
++
++namespace Settings {
++
++// Stock rows (Premium, Stars, TON, Business, gift), from settings_main.cpp.
++void BuildPremiumRows(Builder::SectionBuilder &builder);
++
++} // namespace Settings
++
++namespace Custom {
++
++[[nodiscard]] Settings::Type ExtrasId();
++
++} // namespace Custom
+diff --git a/Telegram/SourceFiles/custom/custom_settings.cpp b/Telegram/SourceFiles/custom/custom_settings.cpp
+index 39b5817da..bbbdff86d 100644
+--- a/Telegram/SourceFiles/custom/custom_settings.cpp
++++ b/Telegram/SourceFiles/custom/custom_settings.cpp
+@@ -14,6 +14,7 @@ namespace {
+ 
+ struct State {
+ 	base::flat_set<FilterId> hiddenFolderCounters;
++	base::flat_set<Extra> hiddenExtras;
+ 	rpl::event_stream<> changes;
+ };
+ 
+@@ -21,6 +22,14 @@ struct State {
+ 	return cWorkingDir() + u"custom.json"_q;
+ }
+ 
++[[nodiscard]] QString Key(Extra extra) {
++	switch (extra) {
++	case Extra::Money: return u"hideMoney"_q;
++	case Extra::News: return u"hideNews"_q;
++	}
++	Unexpected("Extra in Custom::Key.");
++}
++
+ State &Get() {
+ 	static auto state = State();
+ 	static auto loaded = false;
+@@ -33,6 +42,11 @@ State &Get() {
+ 			for (const auto &id : list) {
+ 				state.hiddenFolderCounters.emplace(FilterId(id.toInt()));
+ 			}
++			for (const auto extra : { Extra::Money, Extra::News }) {
++				if (object.value(Key(extra)).toBool()) {
++					state.hiddenExtras.emplace(extra);
++				}
++			}
+ 		}
+ 	}
+ 	return state;
+@@ -50,6 +64,9 @@ void Save() {
+ 		object = QJsonDocument::fromJson(old.readAll()).object();
+ 	}
+ 	object.insert(u"hiddenFolderCounters"_q, list);
++	for (const auto extra : { Extra::Money, Extra::News }) {
++		object.insert(Key(extra), Get().hiddenExtras.contains(extra));
++	}
+ 
+ 	// Atomic: a crash mid-write can't truncate the old file.
+ 	auto file = QSaveFile(Path());
+@@ -82,4 +99,30 @@ void ToggleFolderCounterHidden(FilterId id) {
+ 	state.changes.fire({});
+ }
+ 
++bool ExtraShown(Extra extra) {
++	return !Get().hiddenExtras.contains(extra);
++}
++
++rpl::producer<bool> ExtraShownValue(Extra extra) {
++	return Get().changes.events_starting_with(
++		rpl::empty_value()
++	) | rpl::map([=] {
++		return ExtraShown(extra);
++	}) | rpl::distinct_until_changed();
++}
++
++void SetExtraShown(Extra extra, bool shown) {
++	if (ExtraShown(extra) == shown) {
++		return;
++	}
++	auto &state = Get();
++	if (shown) {
++		state.hiddenExtras.remove(extra);
++	} else {
++		state.hiddenExtras.emplace(extra);
++	}
++	Save();
++	state.changes.fire({});
++}
++
+ } // namespace Custom
+diff --git a/Telegram/SourceFiles/custom/custom_settings.h b/Telegram/SourceFiles/custom/custom_settings.h
+index b466d4262..fa1dbe106 100644
+--- a/Telegram/SourceFiles/custom/custom_settings.h
++++ b/Telegram/SourceFiles/custom/custom_settings.h
+@@ -12,4 +12,14 @@ namespace Custom {
+ [[nodiscard]] rpl::producer<bool> FolderCounterHiddenValue(FilterId id);
+ void ToggleFolderCounterHidden(FilterId id);
+ 
++// Parts of the app the user can switch off (Settings, "Premium & extras").
++// Shown unless switched off.
++enum class Extra {
++	Money,
++	News,
++};
++[[nodiscard]] bool ExtraShown(Extra extra);
++[[nodiscard]] rpl::producer<bool> ExtraShownValue(Extra extra);
++void SetExtraShown(Extra extra, bool shown);
++
+ } // namespace Custom
+diff --git a/Telegram/SourceFiles/settings/sections/settings_main.cpp b/Telegram/SourceFiles/settings/sections/settings_main.cpp
+index 3485bb06c..efd912e47 100644
+--- a/Telegram/SourceFiles/settings/sections/settings_main.cpp
++++ b/Telegram/SourceFiles/settings/sections/settings_main.cpp
+@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
+ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ */
+ #include "settings/sections/settings_main.h"
++#include "custom/custom_extras.h" // telegram-custom
+ 
+ #include "api/api_cloud_password.h"
+ #include "api/api_credits.h"
+@@ -496,7 +497,8 @@ void BuildInterfaceScale(SectionBuilder &builder) {
+ 	builder.addSkip();
+ }
+ 
+-void BuildPremiumSection(SectionBuilder &builder) {
++// telegram-custom: renamed, shown on the "Premium & extras" page.
++void BuildStockPremiumRows(SectionBuilder &builder) {
+ 	const auto session = builder.session();
+ 	const auto controller = builder.controller();
+ 	const auto showOther = builder.showOther();
+@@ -575,6 +577,17 @@ void BuildPremiumSection(SectionBuilder &builder) {
+ 	builder.addSkip();
+ }
+ 
++void BuildPremiumSection(SectionBuilder &builder) { // telegram-custom
++	builder.addDivider();
++	builder.addSkip();
++	builder.addSectionButton({
++		.title = rpl::single(u"Premium & extras"_q),
++		.targetSection = Custom::ExtrasId(),
++		.icon = { &st::menuIconPremium },
++	});
++	builder.addSkip();
++}
++
+ class CircleRippleIconButton final : public Ui::IconButton {
+ public:
+ 	using Ui::IconButton::IconButton;
+@@ -835,6 +848,10 @@ const auto kMeta = BuildHelper({
+ 
+ } // namespace
+ 
++void BuildPremiumRows(SectionBuilder &builder) { // telegram-custom
++	BuildStockPremiumRows(builder);
++}
++
+ void SetupLanguageButton(
+ 		not_null<Window::Controller*> window,
+ 		not_null<Ui::VerticalLayout*> container) {
+diff --git a/Telegram/SourceFiles/window/window_main_menu.cpp b/Telegram/SourceFiles/window/window_main_menu.cpp
+index cba818a6f..46db41081 100644
+--- a/Telegram/SourceFiles/window/window_main_menu.cpp
++++ b/Telegram/SourceFiles/window/window_main_menu.cpp
+@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
+ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ */
+ #include "window/window_main_menu.h"
++#include "custom/custom_settings.h" // telegram-custom
+ 
+ #include "api/api_news_feed.h"
+ #include "apiwrap.h"
+@@ -752,9 +753,13 @@ void MainMenu::setupMenu() {
+ 		addBadgedAction(
+ 			tr::lng_wallet_menu(),
+ 			{ &st::walletMenuIcon },
+-			session->appConfig().value(
++			rpl::merge(
++				session->appConfig().value(),
++				Custom::ExtraShownValue( // telegram-custom
++					Custom::Extra::Money) | rpl::to_empty
+ 			) | rpl::map([=] {
+-				return session->appConfig().walletAvailable();
++				return Custom::ExtraShown(Custom::Extra::Money)
++					&& session->appConfig().walletAvailable();
+ 			}) | rpl::distinct_until_changed(),
+ 			QDate(2026, 10, 9),
+ 			14
+-- 
+2.56.1
+
