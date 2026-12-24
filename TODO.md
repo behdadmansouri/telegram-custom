@@ -1,6 +1,7 @@
 # TODO: Telegram Custom 📨
 
 ## ⚡ Next up
+- [ ] 🤖 **Desktop: the first screen still says "Welcome to the official Telegram Desktop app"** `S`: untrue for this build, and friends see it; reword it with the next desktop change (string `lng_intro_about`), check Android's intro too
 - [ ] 🧍 **Channel posts: add the bot to the private channel as an admin with "Post messages"** `S`: the channel id is set (2026-12-24), the bot still gets "chat not found"; then run the announce workflow for each platform
 - [ ] 🧍 **Laptop: turn on the daily update, then look at Telegram Custom for 2 minutes** `S`: run `desktop/auto-update.sh --enable` once (my attempt was blocked as unapproved persistence). It already starts from its own app-menu entry (7.5.2 build 20 installed 2026-12-23; quit and reopen Telegram once to switch to it). Look for:
   1) the purple icon; right-click a folder tab → Hide unread counter.
