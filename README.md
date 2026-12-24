@@ -58,7 +58,8 @@ folder. The app does not update itself: for a new version, run the newer install
 | Hide gallery folders (e.g. Documents) from "All media" in the picker | ✓ | |
 | Send and move to trash: originals go to the system trash once uploaded; on Android a bin beside the send button | ✓ | |
 | Side menu (☰) and search button on the chat list instead of the bottom tabs and the search bar; no story camera | ✓ | |
-| No birthday banners, no prompts for access to the contacts (Settings → Privacy → Sync Contacts still asks) | ✓ | |
+| No birthday banners | ✓ | ✓ |
+| No prompts for access to the contacts (Settings → Privacy → Sync Contacts still asks) | ✓ | |
 | Ordinary emoji use the whole width of the emoji panel | ✓ | |
 | Places open in any map app; your location is sent without Google Maps or Google Play services | ✓ | |
 | The attach menu starts the camera only on a tap; no Article or Contact in it, no Send a Gift on people | ✓ | |
@@ -73,7 +74,6 @@ folder. The app does not update itself: for a new version, run the newer install
 | AI rewrite button hidden; per-chat auto-rewrite off | ✓ | ✓ |
 | Money / Wallet entry and News tab: shown by default, each with a switch to hide it | ✓ | ✓ |
 | Settings → Premium & extras: Premium, Stars, TON / Gram, Business and gifts behind one row, with those switches | ✓ | ✓ |
-| No birthday prompts above the chat list | | ✓ |
 | Dictation: Send waits until the last words are recognized, a button for a new line, a bigger Send button | | ✓ |
 
 Beyond the patches, the build changes only identity: package / app id, name, a purple icon, its own
