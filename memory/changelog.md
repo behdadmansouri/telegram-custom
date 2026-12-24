@@ -17,3 +17,5 @@
 - 2026-12-23: desktop: opening an untrusted chat with a video no longer crashes Telegram; ghost mode removed (Telegram's rules forbid it). The channel post now says whether the bot or the channel id is wrong.
 - 2026-12-23: Android: ghost mode removed; Premium, Stars, Business and gifts moved to Settings → Premium & extras, with switches for Money and News (shown by default).
 - 2026-12-23: desktop: Premium, Stars, Gram, Business and gifts moved to Settings → Premium & extras; Money and News are back, each with a switch to hide it.
+- 2026-12-24: Android, on `feat/android-ui` (not merged): side menu instead of the bottom tabs, search button, no story camera, no birthday or contacts prompts, ordinary emoji across the whole panel, a bin toggle beside send, locations in any map app and sent without Google, camera only on a tap, no Article / Contact / Send a Gift on people.
+- 2026-12-24: Android, same branch: speech to text sends only once the last words are in (it used to cut them), with a line break button and a larger Send.

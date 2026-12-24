@@ -1,0 +1,990 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: telegram-custom <telegram-custom@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 07:21:35 -0500
+Subject: [PATCH] Send as text waits for the last words; a line break button; a
+ larger Send
+
+Sending while the speech was still being written out cancelled the recogniser
+and sent the words it had so far. Now the send stops the recording, waits for
+the final text and sends that, with a pill above the field that says so: tap it
+to cancel, hold it (or hold the send button) to send at once. After an error,
+30 seconds without progress or leaving the chat nothing is sent and the text
+stays. The new line button puts a break where the words were at the tap; the
+recogniser's later corrections keep it.
+---
+ .../ui/Components/ChatActivityEnterView.java  |   5 +
+ .../ui/Dictation/DictationController.java     |  97 +++++++-
+ .../ui/Dictation/DictationControlsView.java   |  15 ++
+ .../ui/Dictation/DictationExtras.java         | 235 ++++++++++++++++++
+ .../ui/Dictation/DictationOverlay.java        |  24 ++
+ .../ui/Dictation/DictationRecognizer.java     |   6 +
+ .../ui/VoiceLive/VoiceFieldOverlay.java       |  58 ++++-
+ .../ui/VoiceLive/VoiceLiveController.java     | 136 +++++++++-
+ 8 files changed, 552 insertions(+), 24 deletions(-)
+ create mode 100644 TMessagesProj/src/main/java/org/telegram/ui/Dictation/DictationExtras.java
+
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java
+index f8729bd..4b24da1 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java
+@@ -11028,6 +11028,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+     public void onPause() {
+         isPaused = true;
+         if (voiceLive != null) voiceLive.dispose("chat paused"); // [VOICE-LIVE]
++        if (dictation != null) dictation.cancelSendWhenDone(); // telegram-custom: the text stays as the draft
+         if (dictHold() && recordingAudioVideo) dictRecordingStop(); // [DICT-VOICE] nothing records: the text stays
+         if (senderSelectPopupWindow != null) {
+             senderSelectPopupWindow.setPauseNotifications(false);
+@@ -11739,6 +11740,10 @@ public class ChatActivityEnterView extends FrameLayout implements
+         if (dictation != null && dictation.isBusy()) {
+             return false; // [DICTATION] Enhance / style in progress: never send the old text
+         }
++        if (dictation != null && dictation.isFinishing()) { // telegram-custom: the last words are still coming
++            dictation.sendWhenDone();
++            return false;
++        }
+         if (aiAlwaysIntercept()) {
+             return true; // [AI-ALWAYS] rewritten first, sent automatically afterwards
+         }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Dictation/DictationController.java b/TMessagesProj/src/main/java/org/telegram/ui/Dictation/DictationController.java
+index a4bff10..6ad6838 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Dictation/DictationController.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Dictation/DictationController.java
+@@ -159,11 +159,77 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
+         if (fullConsumed <= 0) return full;
+         String tail = full.length() > fullConsumed ? full.substring(fullConsumed) : "";
+         int i = 0;
+-        while (i < tail.length() && Character.isWhitespace(tail.charAt(i))) i++;
++        String lead = ""; // telegram-custom: line breaks at the seam are kept
++        while (i < tail.length() && Character.isWhitespace(tail.charAt(i))) {
++            if (tail.charAt(i) == '\n') lead += "\n";
++            i++;
++        }
+         tail = tail.substring(i);
++        if (!lead.isEmpty()) return lead + tail;
+         return tail.isEmpty() ? "" : (needSpace ? " " : "") + tail;
+     }
+ 
++    // telegram-custom: the line break button. The recogniser's text is written anew with every partial, so the breaks
++    // are kept apart from it and put in each time.
++    private final ArrayList<DictationExtras.Break> breaks = new ArrayList<>();
++    private String rawFull = "";
++    private int rawStable = -1;
++
++    private String withBreaks(String full) {
++        return DictationExtras.withBreaks(full, recognizer != null ? recognizer.wordTimings() : null, breaks);
++    }
++
++    private boolean hasFieldText() {
++        final Editable e = host.getEditText().getText();
++        return e != null && e.toString().trim().length() > 0;
++    }
++
++    @Override
++    public boolean hasNewLine() {
++        return state == LISTENING && hasFieldText();
++    }
++
++    @Override
++    public void onIslandNewLine() {
++        if (state != LISTENING || recognizer == null) return;
++        breaks.add(new DictationExtras.Break(recognizer.capturedMs(), DictationExtras.countWords(rawFull), fullConsumed));
++        onText(rawFull, rawStable);
++    }
++
++    // telegram-custom: the send button stops listening, waits for the recogniser's final text and sends that. It used
++    // to cancel the recogniser and send the words it had written so far, so the end of a sentence was lost.
++    private boolean sendPending;
++    private DictationExtras.SendWaiter waiter;
++
++    public void sendWhenDone() {
++        if (!isListening() || sendPending) return;
++        sendPending = true;
++        if (state == LISTENING) onStop();
++        if (!sendPending) return; // it was all there already
++        if (waiter == null) {
++            waiter = new DictationExtras.SendWaiter(context, rp, new DictationExtras.SendWaiter.Host() {
++                private final RectF r = new RectF();
++                @Override public ViewGroup getRoot() { return host.getRoot(); }
++                @Override public float getFieldTop() { return getBubbleRectInWindow(r) ? r.top : Float.NaN; }
++                @Override public int getProgress() { return recognizer != null ? recognizer.feedPosition() : -1; }
++                @Override public void onSendCancelled() { sendPending = false; }
++                @Override public void onSendNow() { if (state == FINISHING && hasFieldText()) sendNow(); }
++            });
++        }
++        waiter.start();
++    }
++
++    /** the chat is left, or the text went another way: nothing is sent, what is in the field stays */
++    public void cancelSendWhenDone() {
++        sendPending = false;
++        if (waiter != null) waiter.end();
++    }
++
++    @Override
++    public void onRightButtonHeld() {
++        if (state == LISTENING && hasFieldText()) sendNow();
++    }
++
+     private float level, levelSmooth;
+     private long lastLevelMs, pulseStart = -100000;
+     private float pulseAng;
+@@ -477,12 +543,7 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
+     /** the locked circle: the field's text goes now (what's heard so far) */
+     public void sendEmbedded() {
+         if (!embedded || !isListening()) return;
+-        final Editable e = host.getEditText().getText();
+-        if (e != null && e.toString().trim().length() > 0) {
+-            sendNow();
+-        } else {
+-            onCancel();
+-        }
++        sendWhenDone(); // telegram-custom: also with nothing written yet, the words may still be on their way
+     }
+ 
+     private void start(boolean embedded) {
+@@ -512,6 +573,10 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
+         }
+         regionStart = len;
+         lastFull = "";
++        breaks.clear(); // telegram-custom
++        rawFull = "";
++        rawStable = -1;
++        cancelSendWhenDone();
+         fullConsumed = 0;
+         needSpace = false;
+         setState(LISTENING);
+@@ -633,6 +698,9 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
+         if (!isListening()) return;
+         lastTextTime = SystemClock.uptimeMillis(); // text activity delays the plane, but is not "speech" (no flip back)
+         if (full == null) full = "";
++        rawFull = full; // telegram-custom
++        rawStable = stable;
++        full = withBreaks(full);
+         final String part = regionPart(full);
+         // [DICT-DRAFT] the region is full's tail: the final chars in it are what's left of the stable prefix
+         final int regionStable = stable < 0 ? -1 : Math.max(0, Math.min(part.length(), stable - (full.length() - part.length())));
+@@ -645,7 +713,7 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
+     public void onStopped(String full, String error) {
+         if (!isListening()) return;
+         if (!TextUtils.isEmpty(full)) {
+-            final String part = regionPart(full);
++            final String part = regionPart(withBreaks(full)); // telegram-custom: withBreaks
+             if (fullConsumed <= 0 || !part.isEmpty()) {
+                 selfEdit = true;
+                 textAnimator.setRegionText(regionStart, part);
+@@ -661,6 +729,14 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
+         if (error != null) { // the recogniser's error is for the logs only (finish() logs it too): no toast
+             FileLog.d("Dictation: stopped with error: " + error);
+         }
++        if (sendPending) { // telegram-custom: the final text is in the field: now it goes
++            cancelSendWhenDone();
++            if (error == null && hasFieldText()) {
++                sendNow();
++                return;
++            }
++            if (waiter != null) waiter.fail(error == null ? "Nothing was heard, nothing sent" : "Not sent: the transcription stopped early. The text stays here.");
++        }
+         if (regionLength() > 0 || fullConsumed > 0 && host.getEditText().getText().toString().trim().length() > 0) { // [DICT-MANUAL-EDIT]
+             setState(READY);
+             host.onActiveChanged(); // listening is over: what waited for it (page-down button, emoji suggestions) returns
+@@ -742,6 +818,7 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
+     @Override
+     public void onCancel() {
+         if (!isListening()) return;
++        cancelSendWhenDone(); // telegram-custom
+         if (recognizer != null) recognizer.cancel();
+         recognizer = null;
+         final Editable e = host.getEditText().getText();
+@@ -789,7 +866,7 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
+             // far go as they stand in the field); with nothing recognised yet they stay a plain indicator
+             final Editable e = host.getEditText().getText();
+             if (controls.getRightMode() == DictationControlsView.RIGHT_SEND || e != null && (regionLength() > 0 || fullConsumed > 0) && e.toString().trim().length() > 0) {
+-                sendNow();
++                sendWhenDone(); // telegram-custom: was sendNow(), now on a long press
+             }
+         } else if (state == READY) {
+             // tapped during the hand-off: it already is the send button
+@@ -800,6 +877,7 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
+     /** Send straight from listening: the field already shows the text; listening ends without the editing step. */
+     private void sendNow() {
+         FileLog.d("Dictation: send from listening (" + regionLength() + " chars)");
++        cancelSendWhenDone(); // telegram-custom
+         if (recognizer != null) recognizer.cancel();
+         recognizer = null;
+         AndroidUtilities.cancelRunOnUIThread(quietChecker);
+@@ -1636,6 +1714,7 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
+ 
+     /** Island off, everything back to idle (text stays). */
+     public void finishAll() {
++        cancelSendWhenDone(); // telegram-custom
+         if (recognizer != null) recognizer.cancel();
+         recognizer = null;
+         if (ai != null) ai.cancel();
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Dictation/DictationControlsView.java b/TMessagesProj/src/main/java/org/telegram/ui/Dictation/DictationControlsView.java
+index a6aa7c7..7475e27 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Dictation/DictationControlsView.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Dictation/DictationControlsView.java
+@@ -32,6 +32,7 @@ public class DictationControlsView extends View {
+         void onCancel();
+         void onStop();
+         void onRightButton();
++        default void onRightButtonHeld() {} // telegram-custom
+     }
+ 
+     public static final int RIGHT_STOP = 0, RIGHT_DOTS = 1, RIGHT_SEND = 2, RIGHT_BUSY = 3;
+@@ -1012,9 +1013,11 @@ public class DictationControlsView extends View {
+         final int a = e.getActionMasked();
+         if (a == MotionEvent.ACTION_DOWN) {
+             pressed = hit(e.getX(), e.getY());
++            if (pressed == 2) postDelayed(rightHeld, android.view.ViewConfiguration.getLongPressTimeout()); // telegram-custom
+             invalidate();
+             return pressed >= 0;
+         } else if (a == MotionEvent.ACTION_UP) {
++            removeCallbacks(rightHeld);
+             final int h = hit(e.getX(), e.getY());
+             final int p = pressed;
+             pressed = -1;
+@@ -1029,9 +1032,21 @@ public class DictationControlsView extends View {
+             }
+             return true;
+         } else if (a == MotionEvent.ACTION_CANCEL) {
++            removeCallbacks(rightHeld);
+             pressed = -1;
+             invalidate();
+         }
+         return pressed >= 0;
+     }
++
++    // telegram-custom: a long press on the send button
++    private final Runnable rightHeld = this::onRightHeld;
++
++    private void onRightHeld() {
++        if (pressed != 2 || !shown) return;
++        pressed = -1;
++        invalidate();
++        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
++        delegate.onRightButtonHeld();
++    }
+ }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Dictation/DictationExtras.java b/TMessagesProj/src/main/java/org/telegram/ui/Dictation/DictationExtras.java
+new file mode 100644
+index 0000000..be3e2a3
+--- /dev/null
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Dictation/DictationExtras.java
+@@ -0,0 +1,235 @@
++// telegram-custom: what this build adds to speech to text, for the dictation and for the voice recording's field:
++// a line break button, and a send that waits until the whole recording has been transcribed.
++package org.telegram.ui.Dictation;
++
++import static org.telegram.messenger.AndroidUtilities.dp;
++import static org.telegram.messenger.AndroidUtilities.dpf2;
++
++import android.content.Context;
++import android.graphics.Canvas;
++import android.graphics.Paint;
++import android.graphics.drawable.GradientDrawable;
++import android.os.SystemClock;
++import android.util.TypedValue;
++import android.view.HapticFeedbackConstants;
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.FrameLayout;
++import android.widget.TextView;
++
++import org.telegram.messenger.AndroidUtilities;
++import org.telegram.messenger.FileLog;
++import org.telegram.ui.ActionBar.Theme;
++
++import java.util.ArrayList;
++
++public final class DictationExtras {
++
++    private DictationExtras() {}
++
++    /** the "new line" sign: down from the top right, left along the bottom, an arrow head at its end */
++    public static void drawNewLine(Canvas canvas, float cx, float cy, Paint stroke) {
++        final float w = dpf2(6.5f), h = dpf2(5f), a = dpf2(3.6f);
++        final float y = cy + h * .45f;
++        canvas.drawLine(cx + w, cy - h, cx + w, y, stroke);
++        canvas.drawLine(cx + w, y, cx - w, y, stroke);
++        canvas.drawLine(cx - w, y, cx - w + a, y - a, stroke);
++        canvas.drawLine(cx - w, y, cx - w + a, y + a, stroke);
++    }
++
++    // ---------------------------------------------------------------- line breaks in the dictated text
++
++    /** One tap on the button: when in the capture (ms), after how many recognised words, not before which char. */
++    public static final class Break {
++        final long ms;
++        final int words, minAt;
++
++        public Break(long ms, int words, int minAt) {
++            this.ms = ms;
++            this.words = words;
++            this.minAt = minAt;
++        }
++    }
++
++    public static int countWords(String s) {
++        int n = 0;
++        for (int i = 0; i < s.length(); i++) {
++            if (!Character.isWhitespace(s.charAt(i)) && (i == 0 || Character.isWhitespace(s.charAt(i - 1)))) n++;
++        }
++        return n;
++    }
++
++    /** The recogniser's text with the breaks in it. It rewrites its text all the time, so they are put in anew each
++     *  time: by the words' own times where the engine gives them ({@code timings}: char start, char end, start ms,
++     *  end ms a word), else after as many words as there were at the tap. */
++    public static String withBreaks(String raw, int[] timings, ArrayList<Break> breaks) {
++        if (breaks.isEmpty()) return raw;
++        final StringBuilder b = new StringBuilder(raw);
++        int extra = 0;
++        for (Break br : breaks) {
++            int at = offsetOf(raw, timings, br) + extra;
++            at = Math.min(b.length(), Math.max(at, br.minAt));
++            if (at < b.length() && b.charAt(at) == ' ') {
++                b.setCharAt(at, '\n');
++            } else {
++                b.insert(at, '\n');
++                extra++;
++            }
++        }
++        return b.toString();
++    }
++
++    private static int offsetOf(String raw, int[] timings, Break br) {
++        int heard = 0;
++        if (timings != null) {
++            for (int i = 0; i + 3 < timings.length; i += 4) {
++                final int start = timings[i], end = timings[i + 1];
++                if (start < 0 || end > raw.length()) break;
++                if ((timings[i + 2] + timings[i + 3]) / 2 > br.ms) { // said after the tap
++                    return start > 0 && Character.isWhitespace(raw.charAt(start - 1)) ? start - 1 : start;
++                }
++                heard = Math.max(heard, end);
++            }
++        }
++        int n = 0, i = 0;
++        while (i < raw.length() && n < br.words) {
++            while (i < raw.length() && Character.isWhitespace(raw.charAt(i))) i++;
++            while (i < raw.length() && !Character.isWhitespace(raw.charAt(i))) i++;
++            n++;
++        }
++        return Math.max(i, heard);
++    }
++
++    // ---------------------------------------------------------------- send when done
++
++    /** The pill above the field while a send waits for the last words. It watches the recogniser's progress and gives
++     *  up when that stands still; nothing is sent then, the text stays where it is. */
++    public static final class SendWaiter {
++
++        public interface Host {
++            ViewGroup getRoot();
++            /** the field's top in window coordinates, or NaN */
++            float getFieldTop();
++            /** how far the recogniser has read */
++            int getProgress();
++            /** the pill was tapped, or nothing moved for {@link #STALL_MS}: the text stays, unsent */
++            void onSendCancelled();
++            /** the pill was held: what is there goes now */
++            void onSendNow();
++        }
++
++        private static final long STALL_MS = 30000;
++
++        private final Context context;
++        private final Theme.ResourcesProvider rp;
++        private final Host host;
++        private TextView pill;
++        private boolean waiting;
++        private int progress;
++        private long movedAt;
++        private final int[] a = new int[2], b = new int[2];
++
++        public SendWaiter(Context context, Theme.ResourcesProvider rp, Host host) {
++            this.context = context;
++            this.rp = rp;
++            this.host = host;
++        }
++
++        public void start() {
++            end();
++            waiting = true;
++            progress = host.getProgress();
++            movedAt = SystemClock.elapsedRealtime();
++            show("Sending when the text is ready\nTap to cancel, hold to send now");
++            FileLog.d("Dictation: send waits for the last words");
++        }
++
++        /** sent, cancelled or left: the pill goes */
++        public void end() {
++            waiting = false;
++            AndroidUtilities.cancelRunOnUIThread(tick);
++            AndroidUtilities.cancelRunOnUIThread(end);
++            AndroidUtilities.removeFromParent(pill);
++            pill = null;
++        }
++
++        /** nothing was sent: says so for a moment */
++        public void fail(String text) {
++            end();
++            show(text);
++            AndroidUtilities.runOnUIThread(end, 4000);
++        }
++
++        private final Runnable end = this::end;
++
++        private void show(String text) {
++            final ViewGroup root = host.getRoot();
++            if (root == null) return;
++            pill = new TextView(context);
++            pill.setText(text);
++            pill.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
++            pill.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, rp));
++            pill.setPadding(dp(16), dp(8), dp(16), dp(8));
++            final GradientDrawable bg = new GradientDrawable();
++            bg.setColor(Theme.getColor(Theme.key_windowBackgroundWhite, rp));
++            bg.setCornerRadius(dp(20));
++            bg.setStroke(Math.max(1, dp(1)), Theme.multAlpha(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, rp), .15f));
++            pill.setBackground(bg);
++            if (waiting) {
++                pill.setOnClickListener(v -> {
++                    if (!waiting) return;
++                    end();
++                    host.onSendCancelled();
++                });
++                pill.setOnLongClickListener(v -> {
++                    if (!waiting) return false;
++                    v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
++                    end();
++                    host.onSendNow();
++                    return true;
++                });
++            }
++            final int max = Math.max(dp(120), root.getWidth() - dp(20));
++            pill.measure(View.MeasureSpec.makeMeasureSpec(max, View.MeasureSpec.AT_MOST), View.MeasureSpec.UNSPECIFIED);
++            pill.setAlpha(0f); // until it is in its place
++            root.addView(pill, new FrameLayout.LayoutParams(pill.getMeasuredWidth(), pill.getMeasuredHeight(), android.view.Gravity.TOP | android.view.Gravity.LEFT));
++            AndroidUtilities.runOnUIThread(tick, 32);
++        }
++
++        private final Runnable tick = new Runnable() {
++            @Override
++            public void run() {
++                if (pill == null) return;
++                place();
++                if (waiting) {
++                    final int p = host.getProgress();
++                    final long now = SystemClock.elapsedRealtime();
++                    if (p != progress) {
++                        progress = p;
++                        movedAt = now;
++                    } else if (now - movedAt > STALL_MS) {
++                        FileLog.d("Dictation: send given up, the recogniser stands still");
++                        fail("Not sent: the text is not finished yet. It stays here.");
++                        host.onSendCancelled();
++                        return;
++                    }
++                }
++                AndroidUtilities.runOnUIThread(this, 50);
++            }
++        };
++
++        /** by window positions: the chat lays its children out in its own way */
++        private void place() {
++            final ViewGroup root = host.getRoot();
++            if (root == null || pill.getHeight() == 0) return;
++            root.getLocationInWindow(b);
++            pill.getLocationInWindow(a);
++            float top = host.getFieldTop();
++            if (Float.isNaN(top)) top = b[1] + root.getHeight() * .75f;
++            final float x = b[0] + dp(10), y = Math.max(b[1] + dp(80), top - dp(60) - pill.getHeight());
++            pill.setTranslationX(pill.getTranslationX() + x - a[0]);
++            pill.setTranslationY(pill.getTranslationY() + y - a[1]);
++            pill.setAlpha(1f);
++        }
++    }
++}
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Dictation/DictationOverlay.java b/TMessagesProj/src/main/java/org/telegram/ui/Dictation/DictationOverlay.java
+index a7a4605..95c8a41 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Dictation/DictationOverlay.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Dictation/DictationOverlay.java
+@@ -46,6 +46,9 @@ public class DictationOverlay extends FrameLayout {
+         void onIslandSettings();
+         /** The language of the language pill: its menu, from {@code anchor}. */
+         void onIslandLanguage(View anchor);
++        /** telegram-custom: the line break button after the language pill */
++        default boolean hasNewLine() { return false; }
++        default void onIslandNewLine() {}
+         /** The input island's visible rect in window coordinates; false when unknown. */
+         boolean getBubbleRectInWindow(RectF out);
+     }
+@@ -568,8 +571,27 @@ public class DictationOverlay extends FrameLayout {
+         canvas.restore();
+         iconStroke.setAlpha(ia);
+         canvas.restore();
++        // telegram-custom: (new line), while there is dictated text
++        final float nl = newLineT.set(delegate.hasNewLine()) * sa;
++        if (nl <= 0f) {
++            newLine.setEmpty();
++            return;
++        }
++        newLine.set(settings.right + ROW_GAP, top, settings.right + ROW_GAP + dp(48), bottom);
++        canvas.save();
++        sc = (.6f + .4f * nl) * (1f - .06f * pressNewLineT.set(pressed == 5));
++        canvas.scale(sc, sc, newLine.centerX(), newLine.centerY());
++        drawGlass(canvas, null, newLine, nl);
++        iconStroke.setAlpha((int) (ia * nl));
++        DictationExtras.drawNewLine(canvas, newLine.centerX(), newLine.centerY(), iconStroke);
++        iconStroke.setAlpha(ia);
++        canvas.restore();
+     }
+ 
++    private final RectF newLine = new RectF(); // telegram-custom
++    private final AnimatedFloat newLineT = new AnimatedFloat(this, 0, 200, CubicBezierInterpolator.EASE_OUT);
++    private final AnimatedFloat pressNewLineT = new AnimatedFloat(this, 0, 160, CubicBezierInterpolator.EASE_OUT_QUINT);
++
+     private final AnimatedFloat pressLanguageT = new AnimatedFloat(this, 0, 160, CubicBezierInterpolator.EASE_OUT_QUINT);
+ 
+     private void drawGlass(Canvas canvas, BlurredBackgroundDrawable glass, RectF r, float alpha) {
+@@ -602,6 +624,7 @@ public class DictationOverlay extends FrameLayout {
+         if (settingsShown && settingsT.get() > .7f && !settings.isEmpty() && y >= settings.top - slop && y <= settings.bottom + slop) {
+             if (x >= gearHit.left - slop && x < gearHit.right + ROW_GAP / 2) return 3; // (⚙)
+             if (x >= settings.left - ROW_GAP / 2 && x <= settings.right + slop) return 4; // (🌐 English ⌃)
++            if (!newLine.isEmpty() && newLineT.get() > .7f && x > settings.right + slop && x <= newLine.right + slop) return 5; // telegram-custom
+         }
+         if (!islandShown || islandT.get() < .7f) return -1;
+         if (!revert.isEmpty() && x >= revert.left - slop && x <= revert.right + slop && y >= revert.top - slop && y <= revert.bottom + slop) return 2;
+@@ -650,6 +673,7 @@ public class DictationOverlay extends FrameLayout {
+                 else if (p == 1) delegate.onIslandMenu(anchorView);
+                 else if (p == 3) delegate.onIslandSettings();
+                 else if (p == 4) delegate.onIslandLanguage(languageAnchorView);
++                else if (p == 5) delegate.onIslandNewLine(); // telegram-custom
+                 else delegate.onIslandReset();
+             }
+         } else if (a == MotionEvent.ACTION_CANCEL) {
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Dictation/DictationRecognizer.java b/TMessagesProj/src/main/java/org/telegram/ui/Dictation/DictationRecognizer.java
+index 24f0a83..5a5d205 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Dictation/DictationRecognizer.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Dictation/DictationRecognizer.java
+@@ -672,6 +672,12 @@ public class DictationRecognizer {
+         handler.postDelayed(() -> finish(null), 350);
+     }
+ 
++    /** telegram-custom: the capture's length so far (ms), the clock of {@link #wordTimings} */
++    public long capturedMs() {
++        final DictationAudio a = audio;
++        return a != null ? a.size() / (DictationAudio.SAMPLE_RATE * 2 / 1000) : 0;
++    }
++
+     /** [VOICE-FIELD] the recogniser's own word timings for the text it gave last, 4 ints a word: char start, char end,
+      *  start ms, end ms (from the capture's start); null when the engine gives none */
+     public int[] wordTimings() {
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/VoiceLive/VoiceFieldOverlay.java b/TMessagesProj/src/main/java/org/telegram/ui/VoiceLive/VoiceFieldOverlay.java
+index db83c33..e78e9f8 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/VoiceLive/VoiceFieldOverlay.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/VoiceLive/VoiceFieldOverlay.java
+@@ -90,6 +90,9 @@ public class VoiceFieldOverlay extends View {
+         default boolean isCovered() { return false; }
+         float getTextSize();
+         void onSendText();
++        /** telegram-custom: Send held while listening; the line break button */
++        default void onSendTextNow() {}
++        default void onNewLine() {}
+         void onEnhance();
+         /** a tap on the paused field's text: into the composer to edit */
+         void onFieldTap();
+@@ -390,7 +393,7 @@ public class VoiceFieldOverlay extends View {
+         for (int i = 0; i < words.size(); i++) {
+             final boolean c = cut != null && i < cut.length && cut[i];
+             if (c && !trimming) continue;
+-            if (b.length() > 0) b.append(' ');
++            if (b.length() > 0 && !words.get(i).startsWith("\n")) b.append(' '); // telegram-custom: a new line needs no space
+             final int s = b.length();
+             b.append(words.get(i));
+             if (c) {
+@@ -1390,7 +1393,7 @@ public class VoiceFieldOverlay extends View {
+         languageShown = languageName;
+         if (languageShort != null) { // [ASR-VARIANTS] the variant goes when the pill and Send don't fit beside ⚙
+             final float room = field.right - (field.left + dp(2) + GEAR_W + dp(8))
+-                - (!paused && hasText ? dp(8) + dp(12) + dp(22) + dp(8) + labelPaint.measureText(org.telegram.messenger.LocaleController.getString(R.string.Send)) + dp(16) : 0);
++                - (!paused && hasText ? dp(8) + dp(12) + dp(22) + dp(8) + labelPaint.measureText(org.telegram.messenger.LocaleController.getString(R.string.Send)) + dp(16) + dp(6 + 8) + NEW_LINE_W : 0); // telegram-custom: the larger Send, the line break button
+             if (dp(12) + dp(18) + dp(6) + labelPaint.measureText(languageName) + dp(8) + dp(8) + dp(13) > room) languageShown = languageShort;
+         }
+         final String label = languageShown != null ? languageShown : DETECTING;
+@@ -1466,10 +1469,29 @@ public class VoiceFieldOverlay extends View {
+             final String send = org.telegram.messenger.LocaleController.getString(R.string.Send);
+             // anchored to the pill's place, not langRect: emptied mid-pause, it threw the still fading Send to the
+             // screen's left edge, over ⚙ (both flickered); and Send leaves with the language pill, not after it
+-            final float sl = sendAfter + dp(8);
+-            sendTextRect.set(sl, bottom - h, sl + dp(12) + dp(22) + dp(8) + labelPaint.measureText(send) + dp(16), bottom);
++            // telegram-custom: the line break button first, then a larger Send (48 dp, a 28 dp icon); on a narrow
++            // screen Send is the icon alone
++            final float nl = sendAfter + dp(8);
++            newLineRect.set(nl, bottom - h, nl + NEW_LINE_W, bottom);
++            final float sl = newLineRect.right + dp(8), sh = dp(48), scy = bottom - h / 2f;
++            float sw = dp(12) + dp(28) + dp(8) + labelPaint.measureText(send) + dp(16);
++            final boolean iconOnly = sl + sw > field.right;
++            if (iconOnly) sw = sh;
++            sendTextRect.set(sl, scy - sh / 2f, sl + sw, scy + sh / 2f);
+             if (sendTextGlass == null) sendTextGlass = delegate.createGlass(this);
+             final float se = sendTextT * sendTextT * (3 - 2 * sendTextT), sa = a * sendTextT * lv;
++            canvas.save(); // telegram-custom: (new line)
++            sc = (.6f + .4f * se) * (pressed == 9 ? .94f : 1f);
++            canvas.scale(sc, sc, newLineRect.left, newLineRect.centerY());
++            if (newLineGlass == null) newLineGlass = delegate.createGlass(this);
++            drawIsland(canvas, newLineGlass, newLineRect, sa);
++            newLinePaint.setStyle(Paint.Style.STROKE);
++            newLinePaint.setStrokeWidth(AndroidUtilities.dpf2(1.75f));
++            newLinePaint.setStrokeCap(Paint.Cap.ROUND);
++            newLinePaint.setColor(fg);
++            newLinePaint.setAlpha((int) (255 * sa));
++            org.telegram.ui.Dictation.DictationExtras.drawNewLine(canvas, newLineRect.centerX(), newLineRect.centerY(), newLinePaint);
++            canvas.restore();
+             canvas.save();
+             sc = (.6f + .4f * se) * (1f - .04f * pressSendText); // user 11-25: scales in / out more
+             canvas.scale(sc, sc, sendTextRect.left, sendTextRect.centerY());
+@@ -1477,20 +1499,32 @@ public class VoiceFieldOverlay extends View {
+             if (sendTextIcon == null) sendTextIcon = getContext().getResources().getDrawable(R.drawable.voice_field_send_text).mutate();
+             sendTextIcon.setColorFilter(new PorterDuffColorFilter(fg, PorterDuff.Mode.SRC_IN));
+             sendTextIcon.setAlpha((int) (255 * sa));
+-            final int ix = (int) (sendTextRect.left + dp(12)), iy = (int) (sendTextRect.centerY() - dp(11));
+-            sendTextIcon.setBounds(ix, iy, ix + dp(22), iy + dp(22));
++            final int ix = (int) (sendTextRect.left + (iconOnly ? dp(10) : dp(12))), iy = (int) (sendTextRect.centerY() - dp(14)); // telegram-custom: 28 dp, was 22
++            sendTextIcon.setBounds(ix, iy, ix + dp(28), iy + dp(28));
+             sendTextIcon.draw(canvas);
+             final int la = labelPaint.getAlpha();
+             labelPaint.setAlpha((int) (255 * sa));
+             final Paint.FontMetrics fm = labelPaint.getFontMetrics();
+-            canvas.drawText(send, sendTextRect.left + dp(12) + dp(22) + dp(8), sendTextRect.centerY() - (fm.ascent + fm.descent) / 2f, labelPaint);
++            if (!iconOnly) canvas.drawText(send, sendTextRect.left + dp(12) + dp(28) + dp(8), sendTextRect.centerY() - (fm.ascent + fm.descent) / 2f, labelPaint);
+             labelPaint.setAlpha(la);
+             canvas.restore();
+         } else {
+             sendTextRect.setEmpty();
++            newLineRect.setEmpty(); // telegram-custom
+         }
+     }
+ 
++    // telegram-custom: the line break button, between the language pill and Send
++    private final float NEW_LINE_W = dp(40);
++    private final RectF newLineRect = new RectF();
++    private final Paint newLinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
++    private BlurredBackgroundDrawable newLineGlass;
++
++    public float getFieldTopInWindow() {
++        getLocationInWindow(locTmp);
++        return field.isEmpty() ? Float.NaN : locTmp[1] + field.top;
++    }
++
+     /** a glass island (or the plain fill without glass) */
+     private void drawIsland(Canvas canvas, BlurredBackgroundDrawable glass, RectF r, float a) {
+         final float rad = r.height() / 2f;
+@@ -2561,6 +2595,7 @@ public class VoiceFieldOverlay extends View {
+         if (langT > .7f) {
+             if (!gearRect.isEmpty() && x >= gearRect.left - slop && x < gearRect.right + dp(4) && y >= gearRect.top - slop && y <= gearRect.bottom + slop) return 7;
+             if (!paused && !langRect.isEmpty() && !langHidden && x >= langRect.left - dp(4) && x < langRect.right + dp(4) && y >= langRect.top - slop && y <= langRect.bottom + slop) return 6;
++            if (sendTextT > .7f && !paused && !newLineRect.isEmpty() && x >= newLineRect.left - dp(4) && x < newLineRect.right + dp(4) && y >= newLineRect.top - slop && y <= newLineRect.bottom + slop) return 9; // telegram-custom
+             if (sendTextT > .7f && !paused && !sendTextRect.isEmpty() && x >= sendTextRect.left - dp(4) && x <= sendTextRect.right + slop && y >= sendTextRect.top - slop && y <= sendTextRect.bottom + slop) return 8;
+         }
+         if (pausedT > .7f && sendT > .7f && !busy && !send.isEmpty() && x >= send.left - slop && x <= send.right + slop && y >= send.top - slop && y <= send.bottom + slop) return 0;
+@@ -2584,7 +2619,7 @@ public class VoiceFieldOverlay extends View {
+                 dragStartY = e.getY();
+                 dragStartScroll = scroll;
+                 if (pressed == 2 && !paused) pressed = 3; // listening: a drag only (no tap action)
+-                if (pressed == 0) postDelayed(sendLongPress, android.view.ViewConfiguration.getLongPressTimeout());
++                if (pressed == 0 || pressed == 8) postDelayed(sendLongPress, android.view.ViewConfiguration.getLongPressTimeout());
+                 invalidate();
+                 return true;
+             case MotionEvent.ACTION_MOVE:
+@@ -2627,6 +2662,7 @@ public class VoiceFieldOverlay extends View {
+                     else if (p == 6) delegate.onLanguageClick();
+                     else if (p == 7) delegate.onSpeechSettingsClick();
+                     else if (p == 8) delegate.onSendText();
++                    else if (p == 9) delegate.onNewLine(); // telegram-custom
+                     else delegate.onFieldTap();
+                 }
+                 return true;
+@@ -2700,12 +2736,14 @@ public class VoiceFieldOverlay extends View {
+     }
+ 
+     private void onSendHeld() {
+-        if (pressed != 0) return;
++        final boolean now = pressed == 8; // telegram-custom: held while listening = send at once
++        if (pressed != 0 && !now) return;
+         pressed = -1; // the release that follows sends nothing
+         invalidate();
+         try {
+             performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP, android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+         } catch (Exception ignore) {}
+-        delegate.onSendLongPress();
++        if (now) delegate.onSendTextNow();
++        else delegate.onSendLongPress();
+     }
+ }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/VoiceLive/VoiceLiveController.java b/TMessagesProj/src/main/java/org/telegram/ui/VoiceLive/VoiceLiveController.java
+index bb9753e..95d15d5 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/VoiceLive/VoiceLiveController.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/VoiceLive/VoiceLiveController.java
+@@ -259,6 +259,7 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
+         words.clear();
+         sess.clear();
+         segBaseMs = 0;
++        breaks.clear(); // telegram-custom
+         trimL = 0;
+         trimR = 1;
+         trimming = false;
+@@ -367,6 +368,7 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
+             commitSession();
+             FileLog.d("VoiceLive: field: final words in (" + words.size() + " words)");
+             pushWords();
++            if (sendWhenDone) finishWait(error); // telegram-custom
+             return;
+         }
+         if (from != recognizer) return;
+@@ -378,6 +380,92 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
+         resampler = null;
+         commitSession();
+         pushWords();
++        if (sendWhenDone) finishWait(error != null ? error : ""); // telegram-custom: it ended before the recording did
++    }
++
++    // telegram-custom: Send as text pauses the voice, waits for the recogniser's final words and sends the whole text.
++    // It used to cancel the recogniser and send the words written so far, so the end of a sentence was lost. Until the
++    // text is sent the voice stays as the paused recording: a cancel, an error or leaving the chat loses nothing.
++    private boolean sendWhenDone;
++    private org.telegram.ui.Dictation.DictationExtras.SendWaiter waiter;
++
++    private void waitAndSend() {
++        if (sendWhenDone) return;
++        sendWhenDone = true;
++        if (waiter == null) {
++            waiter = new org.telegram.ui.Dictation.DictationExtras.SendWaiter(context, host.getResourcesProvider(), new org.telegram.ui.Dictation.DictationExtras.SendWaiter.Host() {
++                @Override public ViewGroup getRoot() { return host.getRoot(); }
++                @Override public float getFieldTop() { return fieldOverlay != null ? fieldOverlay.getFieldTopInWindow() : Float.NaN; }
++                @Override public int getProgress() {
++                    final DictationRecognizer r = finishing != null ? finishing : recognizer;
++                    return r != null ? r.feedPosition() : -1;
++                }
++                @Override public void onSendCancelled() { sendWhenDone = false; }
++                @Override public void onSendNow() { fieldSendNow(); }
++            });
++        }
++        waiter.start();
++        if (state == LIVE) host.pauseRecording(); // sync() takes it to enterPaused(), which asks for the final words
++    }
++
++    private void stopWaiting() {
++        sendWhenDone = false;
++        if (waiter != null) waiter.end();
++    }
++
++    private void finishWait(String error) {
++        stopWaiting();
++        AndroidUtilities.runOnUIThread(() -> {
++            if (state == IDLE || waiter == null) return;
++            if (error == null && !text.trim().isEmpty()) fieldSendNow();
++            else waiter.fail(error == null ? "Nothing was heard, nothing sent" : "Not sent: the transcription stopped early. The text stays here.");
++        });
++    }
++
++    // telegram-custom: line breaks by their time in the recording, so later partials and trims keep them in place
++    private final java.util.ArrayList<Long> breaks = new java.util.ArrayList<>();
++
++    private void fieldNewLine() {
++        if (state != LIVE || text.trim().isEmpty()) return;
++        if (editView != null) { // edited in place: the new words go on after it
++            editView.getText().append('\n');
++            editView.setSelection(editView.length());
++            return;
++        }
++        breaks.add(segBaseMs + (audio != null ? audio.size() / BYTES_PER_MS : 0));
++        pushWords();
++    }
++
++    private static boolean saidAfter(Word w, long ms) {
++        return (w.st >= 0 ? (w.st + w.ms) / 2 : w.ms - 200) > ms;
++    }
++
++    /** how many breaks stand before each word; the last entry: after all of them */
++    private int[] breaksBefore(java.util.ArrayList<Word> all) {
++        final int[] n = new int[all.size() + 1];
++        int b = 0;
++        for (int i = 0; i < all.size(); i++) {
++            while (b < breaks.size() && saidAfter(all.get(i), breaks.get(b))) {
++                n[i]++;
++                b++;
++            }
++        }
++        n[all.size()] = breaks.size() - b;
++        return n;
++    }
++
++    private static String lines(int n) {
++        final StringBuilder b = new StringBuilder();
++        for (int i = 0; i < n; i++) b.append('\n');
++        return b.toString();
++    }
++
++    /** the recording was cut to l..r: its breaks move with the words */
++    private void cutBreaks(long l, long r) {
++        final java.util.ArrayList<Long> kept = new java.util.ArrayList<>();
++        for (long ms : breaks) if (ms >= l && ms <= r) kept.add(ms - l);
++        breaks.clear();
++        breaks.addAll(kept);
+     }
+ 
+     /** the running session's text → its words, each new one timed by how far the recogniser has read */
+@@ -479,9 +567,14 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
+             final java.util.ArrayList<String> list = new java.util.ArrayList<>();
+             list.add(frozen);
+             final StringBuilder b = new StringBuilder(frozen);
++            final int[] br = breaksBefore(all); // telegram-custom: br
+             for (int i = frozenBase; i < all.size(); i++) {
+-                list.add(all.get(i).w);
+-                b.append(' ').append(all.get(i).w);
++                list.add(lines(br[i]) + all.get(i).w);
++                b.append(br[i] > 0 ? lines(br[i]) : " ").append(all.get(i).w);
++            }
++            if (br[all.size()] > 0) {
++                list.add(lines(br[all.size()]));
++                b.append(lines(br[all.size()]));
+             }
+             text = b.toString();
+             if (fieldOverlay != null) fieldOverlay.setWords(list, null, false);
+@@ -493,16 +586,28 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
+         final boolean[] cut0 = trimming ? cutFlags(all, dragL0, dragR0) : null;
+         final StringBuilder b = new StringBuilder();
+         final java.util.ArrayList<String> list = new java.util.ArrayList<>(all.size());
+-        final boolean[] shownCut = new boolean[all.size()];
++        final boolean[] shownCut = new boolean[all.size() + 1];
+         int n = 0;
++        final int[] br = breaksBefore(all); // telegram-custom: br, the breaks not written yet
++        int brList = 0, brText = 0;
+         for (int i = 0; i < all.size(); i++) {
++            brList += br[i];
++            brText += br[i];
+             if (cut0 != null && cut0[i] && cut[i]) continue;
+-            list.add(all.get(i).w);
++            list.add(lines(list.isEmpty() ? 0 : brList) + all.get(i).w);
++            brList = 0;
+             shownCut[n++] = cut[i];
+             if (cut[i]) continue;
+-            if (b.length() > 0) b.append(' ');
++            if (b.length() > 0) b.append(brText > 0 ? lines(brText) : " ");
++            brText = 0;
+             b.append(all.get(i).w);
+         }
++        brText += br[all.size()];
++        if (brText > 0 && b.length() > 0) {
++            list.add(lines(brText));
++            n++;
++            b.append(lines(brText));
++        }
+         text = b.toString();
+         if (fieldOverlay != null) fieldOverlay.setWords(list, java.util.Arrays.copyOf(shownCut, n), trimming);
+     }
+@@ -565,6 +670,8 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
+                     host.showFieldStylesMenu(fieldOverlay, style -> fieldStyle(style));
+                 }
+                 @Override public void onSendText() { fieldSend(); }
++                @Override public void onSendTextNow() { fieldSendNow(); } // telegram-custom
++                @Override public void onNewLine() { fieldNewLine(); }
+                 @Override public void onSendLongPress() { fieldSendPreview(); }
+                 @Override public android.graphics.drawable.Drawable getEffectEmoji() { return host.getEffectEmoji(); }
+                 @Override public void onEnhance() { fieldEnhance(); }
+@@ -604,6 +711,7 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
+             finishing.stop();
+         } else {
+             commitSession();
++            if (sendWhenDone) finishWait(null); // telegram-custom
+         }
+         audio = null;
+         resampler = null;
+@@ -653,6 +761,7 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
+ 
+     /** the recording resumed (after a trim, the cut words are gone for good): a new recogniser continues the text */
+     private void resumeField() {
++        stopWaiting(); // telegram-custom: the voice goes on
+         AndroidUtilities.cancelRunOnUIThread(trimPoll);
+         if (finishing != null) { // its final never came in time: what it had is what counts
+             final DictationRecognizer f = finishing;
+@@ -674,6 +783,7 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
+             }
+             words.clear();
+             words.addAll(kept);
++            cutBreaks(l, r); // telegram-custom
+             segBaseMs = Math.max(0, r - l);
+             FileLog.d("VoiceLive: field: resumed after a trim " + l + ".." + r + " ms, " + words.size() + " words kept");
+         } else {
+@@ -720,6 +830,12 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
+     }
+ 
+     private void fieldSend() {
++        // telegram-custom: with the recogniser still at work the send waits for its last words
++        if (state == LIVE && recognizer != null || state == PAUSED && finishing != null) waitAndSend();
++        else fieldSendNow();
++    }
++
++    private void fieldSendNow() {
+         final String t = text.trim();
+         if (t.isEmpty()) return;
+         FileLog.d("VoiceLive: field: send " + t.length() + " chars as text");
+@@ -731,6 +847,10 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
+     private void fieldSendPreview() {
+         final String t = text.trim();
+         if (t.isEmpty() || state != PAUSED) return;
++        if (finishing != null) { // telegram-custom: not with half the text
++            fieldSend();
++            return;
++        }
+         host.showSendPreview(t, () -> handOff("field send preview"), fieldOverlay);
+     }
+ 
+@@ -1064,6 +1184,7 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
+         int frozenBase;
+         boolean styleSrcFrozen;
+         String language; // the pill's language (detected or picked)
++        final java.util.ArrayList<Long> breaks = new java.util.ArrayList<>(); // telegram-custom
+     }
+ 
+     private static final java.util.HashMap<String, Snap> SAVED = new java.util.HashMap<>();
+@@ -1082,6 +1203,7 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
+         final Snap sn = new Snap();
+         for (Word w : words) sn.words.add(copyWord(w));
+         for (Word w : sess) sn.words.add(copyWord(w));
++        sn.breaks.addAll(breaks); // telegram-custom
+         sn.totalMs = totalMs;
+         sn.trimL = trimL;
+         sn.trimR = trimR;
+@@ -1099,6 +1221,8 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
+         words.clear();
+         for (Word w : sn.words) words.add(copyWord(w));
+         sess.clear();
++        breaks.clear(); // telegram-custom
++        breaks.addAll(sn.breaks);
+         totalMs = sn.totalMs;
+         frozen = sn.frozen;
+         frozenBase = Math.min(sn.frozenBase, words.size());
+@@ -1128,6 +1252,7 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
+             }
+             words.clear();
+             words.addAll(kept);
++            cutBreaks(l, r); // telegram-custom
+             totalMs = Math.max(0, r - l);
+             trimL = 0;
+             trimR = 1;
+@@ -1155,6 +1280,7 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
+     }
+ 
+     private void dispose(String reason, boolean hideOverlay) {
++        stopWaiting(); // telegram-custom: sent, or left unsent with the paused voice
+         if (state == IDLE && overlay == null && fieldOverlay == null) return;
+         final boolean keep = field && state == PAUSED && host.hasVoiceDraft() && ("chat paused".equals(reason) || "destroy".equals(reason));
+         if (field && state != IDLE && !keep) SAVED.remove(snapKey()); // the voice is gone / sent / a new one: forget
+-- 
+2.56.1
+

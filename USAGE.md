@@ -36,11 +36,23 @@
    **Background connection**, or notifications arrive late.
 5. **Hide a gallery folder** (e.g. Documents, Screenshots) from "All media": attach → tap the album
    name at the top → long-press the folder. It stays in the list marked "hidden"; long-press again to undo.
-6. **Send and move to trash:** pick photos → long-press send → **Send and move to trash**. After
-   everything has uploaded, Android asks once to move the originals to its trash. Nothing is touched
-   if any send fails. Android 11+.
+6. **Send and move to trash:** pick photos or videos and tap the **bin** next to the send button (red = on; it
+   stays as you left it, off at first). After everything has uploaded, Android asks once to move the originals
+   to its trash, where they can be restored. Nothing is touched if any send fails. Android 11+. With the bin off,
+   long-press send → **Send and move to trash** does it once. Not covered: story replies and photos shared
+   from another app.
 7. **Hide Money or News:** Settings → **Premium & extras** → "Show in the app". Both are on by default and
-   change at once. Telegram Premium, Stars, Business and Send a Gift are on the same page.
+   change at once. Telegram Premium, Stars, Business and Send a Gift are on the same page. The switches only hide:
+   News needs Premium unless Telegram opens it to all, and Money shows only where Telegram offers it.
+8. **Side menu:** ☰ at the top left, or swipe right from the left edge of the chat list. Accounts, New Group,
+   Contacts, Calls, Saved Messages, Settings; News and Money when they are available.
+9. **Contacts:** the app never asks for them by itself. To import the phone's: Settings → Privacy and Security →
+   Sync Contacts.
+10. **Location:** attach → Location. Without Google Maps it finds the phone itself, shows the coordinates and how
+    exact they are, then sends on **Send**. A place in a chat opens in your map app (Organic Maps, OsmAnd…).
+11. **Speech to text:** lock a voice recording, the text grows above it. **Send** stops, waits for the last words and
+    sends all of it; the pill above says so: tap to cancel, hold to send at once (holding Send does the same).
+    **↵** starts a new line. If it cannot finish, nothing is sent and the text and the recording stay.
 
 ## 🔁 updating from upstream
 Automatic: the **upstream** workflow runs daily (Actions → upstream → Run workflow to run it now). A

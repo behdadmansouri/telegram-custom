@@ -15,6 +15,14 @@
   5) Long-press send → Send and move to trash; after the upload one Android dialog asks to trash the originals.
   6) A bot's widget shows "Tap to run the widget", and scrolling or long-pressing over it still works.
   7) Settings → Premium & extras: turn Money and News off, both disappear. No AI button in the message field with 3+ lines typed.
+- [ ] 🧍 **Phone: try the new Android layout, then say merge** `M`: the APK of the newest green run on `feat/android-ui` installs over TG Custom. Look for:
+  1) ☰ at the top left and a swipe from the left edge open the side menu; no bottom bar; every row opens; Back closes it.
+  2) A search button instead of the search bar; no camera button; no birthday banner; nothing asks for contacts.
+  3) Emoji panel: the ordinary emoji and their categories fill the width.
+  4) Pick a test photo, turn the bin next to send red, send: Android's trash question comes after the upload, never before.
+  5) Tap a location in a chat: your map app opens. Attach → Location shows your coordinates before it sends.
+  6) Attach shows a plain camera tile; the camera light comes on only after a tap and goes off on close. No Article or Contact.
+  7) Record, lock, talk, tap Send mid-sentence: the pill waits, then the whole text goes. ↵ keeps its line break while you talk on.
 - [ ] 🤖 **Publish the Windows and any-distro Linux versions** `S`: waits for the ads answer below. Both built and passed their tests on 2026-12-23 (runs 51484931854 and 51484926474). Merge `feat/linux-portable` and `feat/windows` to `main`, remove both branch names from the workflow triggers, check the Releases, then post them with announce.yml; afterwards delete the `~/.cache/tg-*` worktrees and `~/.cache/telegram-custom`
 - [ ] 🤖 **Delete `~/.local/share/TelegramCustom.bak-7.2.5-20261223`** `S`: the profile from before 7.5.2 (784 MB); after a week of 7.5.2 working
 - [ ] 🤖 **Trust model on Android: check its first build** `S`: ported to 13.4.6 on `feat/trust-android-13.4.6`; if [run 51334553543](https://github.com/behdadmansouri/telegram-custom/actions/runs/51334553543) is red, fix what the compiler names in patch 0013

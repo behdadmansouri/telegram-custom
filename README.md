@@ -28,7 +28,13 @@ published there with its checksum and the patch list (with line counts) it was b
 | Hide the unread counter of chosen folders (long-press / right-click the folder tab) | ✓ | ✓ |
 | Notifications without the built-in few-second delay | | ✓ |
 | Hide gallery folders (e.g. Documents) from "All media" in the picker | ✓ | |
-| Send and move to trash: originals go to the system trash once uploaded | ✓ | |
+| Send and move to trash: originals go to the system trash once uploaded; on Android a bin beside the send button | ✓ | |
+| Side menu (☰) and search button on the chat list instead of the bottom tabs and the search bar; no story camera | ✓ | |
+| No birthday banners, no prompts for access to the contacts (Settings → Privacy → Sync Contacts still asks) | ✓ | |
+| Ordinary emoji use the whole width of the emoji panel | ✓ | |
+| Places open in any map app; your location is sent without Google Maps or Google Play services | ✓ | |
+| The attach menu starts the camera only on a tap; no Article or Contact in it, no Send a Gift on people | ✓ | |
+| Speech to text: Send waits for the last words, a line break button, a larger Send | ✓ | |
 | Our build number after the version text (Settings / menu footer, About) | ✓ | ✓ |
 | 8 logged-in accounts, no Premium needed (stock: 3, or 4 / 6 with Premium) | ✓ | ✓ |
 | Photos with different captions each go out as their own message, not an album that hides the captions | ✓ | |
@@ -42,7 +48,7 @@ published there with its checksum and the patch list (with line counts) it was b
 
 Beyond the patches, the build changes only identity: package / app id, name, a purple icon, its own
 signing key and its own `api_id` (see [`android/customize.sh`](android/customize.sh),
-[`desktop/build.sh`](desktop/build.sh)). Themes, stories and everything else stay stock.
+[`desktop/build.sh`](desktop/build.sh)). Everything else stays stock.
 
 ## 🔍 don't trust, verify
 
