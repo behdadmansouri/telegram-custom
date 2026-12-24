@@ -1,0 +1,434 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Bmans <24507877+behdadmansouri@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 07:05:43 -0500
+Subject: [PATCH] Dictation: send waits for the last words, a new-line button,
+ a bigger send button
+
+---
+ .../chat_helpers/chat_helpers.style           |  11 ++
+ .../controls/history_view_voice_live_text.cpp | 136 ++++++++++++++++--
+ .../controls/history_view_voice_live_text.h   |   9 ++
+ .../SourceFiles/media/view/media_view.style   |   7 +
+ .../SourceFiles/speech/speech_recognizer.cpp  |   5 +
+ .../SourceFiles/speech/speech_recognizer.h    |   1 +
+ 6 files changed, 156 insertions(+), 13 deletions(-)
+
+diff --git a/Telegram/SourceFiles/chat_helpers/chat_helpers.style b/Telegram/SourceFiles/chat_helpers/chat_helpers.style
+index 43a0724b4..e85934268 100644
+--- a/Telegram/SourceFiles/chat_helpers/chat_helpers.style
++++ b/Telegram/SourceFiles/chat_helpers/chat_helpers.style
+@@ -215,6 +215,7 @@ RecordBarLive {
+ 	radius: pixels;
+ 	settings: IconButton;
+ 	language: RoundButton;
++	newLine: RoundButton;
+ 	send: RoundButton;
+ 	menu: PopupMenu;
+ 	field: InputField;
+@@ -1583,11 +1584,20 @@ historyRecordLiveLanguage: RoundButton(defaultActiveButton) {
+ 	iconPosition: point(-4px, 5px);
+ 	ripple: historyRecordLiveRipple;
+ }
++historyRecordLiveNewLine: RoundButton(historyRecordLiveLanguage) {
++	width: -20px;
++	icon: icon {};
++	iconOver: icon {};
++}
+ historyRecordLiveSend: RoundButton(historyRecordLiveLanguage) {
++	width: -36px;
++	height: 44px;
++	textTop: 13px;
+ 	textFg: historyRecordCancelActive;
+ 	textFgOver: historyRecordCancelActive;
+ 	icon: icon {{ "menu/chat_bubble", historyRecordCancelActive }};
+ 	iconOver: icon {{ "menu/chat_bubble", historyRecordCancelActive }};
++	iconPosition: point(-6px, 10px);
+ }
+ historyRecordLiveEnhance: RoundButton(historyRecordLiveLanguage) {
+ 	icon: icon {
+@@ -1620,6 +1630,7 @@ defaultRecordBarLive: RecordBarLive {
+ 	radius: 12px;
+ 	settings: historyRecordLiveSettings;
+ 	language: historyRecordLiveLanguage;
++	newLine: historyRecordLiveNewLine;
+ 	send: historyRecordLiveSend;
+ 	menu: PopupMenu(popupMenuWithIcons) {
+ 		maxHeight: 400px;
+diff --git a/Telegram/SourceFiles/history/view/controls/history_view_voice_live_text.cpp b/Telegram/SourceFiles/history/view/controls/history_view_voice_live_text.cpp
+index 9244b0155..8aa6e42fc 100644
+--- a/Telegram/SourceFiles/history/view/controls/history_view_voice_live_text.cpp
++++ b/Telegram/SourceFiles/history/view/controls/history_view_voice_live_text.cpp
+@@ -57,6 +57,7 @@ namespace {
+ constexpr auto kMaxLines = 6;
+ constexpr auto kStyleMinBusy = crl::time(900);
+ constexpr auto kStyleTimeout = crl::time(25000);
++constexpr auto kFinishTimeout = crl::time(30000); // telegram-custom
+ constexpr auto kAppearDuration = crl::time(210);
+ constexpr auto kAppearScale = 0.94;
+ constexpr auto kHeightDuration = crl::time(320);
+@@ -240,6 +241,12 @@ VoiceLiveText::VoiceLiveText(
+ 		rpl::single(QString()),
+ 		st.live.language),
+ 	kAppearScale))
++, _newLine(Ui::CreateChild<Ui::FadeWrap<Ui::RoundButton>>(
++	this,
++	object_ptr<Ui::RoundButton>(
++		this,
++		rpl::single(QString(QChar(0x21B5))),
++		st.live.newLine)))
+ , _send(Ui::CreateChild<Ui::FadeWrap<Ui::RoundButton>>(
+ 	this,
+ 	object_ptr<Ui::RoundButton>(
+@@ -268,6 +275,7 @@ VoiceLiveText::VoiceLiveText(
+ 	st.live.fieldSend.height / 2,
+ 	&st.live.loading))
+ , _shimmer(Ui::CreateChild<Ui::RpWidget>(_enhance->entity()))
++, _finishTimer([=] { finishFailed(); })
+ , _effects([=] { update(_textRect); })
+ , _glow(kGlowRest) {
+ 	const auto circle = [=](not_null<Ui::RpWidget*> button) {
+@@ -289,6 +297,11 @@ VoiceLiveText::VoiceLiveText(
+ 	const auto sendClicked = [=] {
+ 		sendText();
+ 	};
++	_newLine->setDuration(kPillDuration);
++	_newLine->entity()->setAccessibleName(u"New line"_q);
++	_newLine->entity()->setClickedCallback([=] {
++		addLineBreak();
++	});
+ 	_send->setDuration(kPillDuration);
+ 	_send->entity()->setAccessibleName(tr::lng_send_button(tr::now));
+ 	_send->entity()->setClickedCallback(sendClicked);
+@@ -332,6 +345,7 @@ VoiceLiveText::VoiceLiveText(
+ 	}, lifetime());
+ 	_recognizer->updates() | rpl::on_next([=] {
+ 		animateText();
++		checkFinished();
+ 	}, lifetime());
+ 	level->paintRequest() | rpl::to_empty | rpl::on_next([=] {
+ 		updateGlow(level->currentLevel());
+@@ -373,6 +387,8 @@ void VoiceLiveText::place(QRect bar, int trailing) {
+ 
+ void VoiceLiveText::pause() {
+ 	settle();
++	_finishing = false;
++	_finishTimer.cancel();
+ 	_paused = true;
+ 	_menu = nullptr;
+ 	_trim = Trim();
+@@ -391,10 +407,19 @@ void VoiceLiveText::resume(float64 shift) {
+ 	_menu = nullptr;
+ 	_box = Ui::BoxPointer();
+ 	_original = std::nullopt;
++	_finishGaveUp = false;
+ 	if (_fixed || _head) {
+ 		_head = _shown;
+ 		_kept.clear();
++		_breaks.clear();
+ 	} else {
++		auto breaks = std::vector<float64>();
++		for (const auto time : _breaks) {
++			if (Kept(_trim, time)) {
++				breaks.push_back(time - _trim.from);
++			}
++		}
++		_breaks = std::move(breaks);
+ 		auto kept = std::vector<Unit>();
+ 		const auto fold = [&](const Unit &unit, float64 start) {
+ 			const auto from = start + unit.start;
+@@ -534,6 +559,19 @@ VoiceLiveText::Composed VoiceLiveText::composed() const {
+ 		}
+ 		result.marked.text.append(text);
+ 	};
++	auto breaksUsed = 0;
++	const auto addBreaks = [&](float64 till) { // telegram-custom
++		while (breaksUsed < int(_breaks.size())
++			&& _breaks[breaksUsed] <= till) {
++			++breaksUsed;
++			if (!result.marked.text.isEmpty()) {
++				result.marked.text.append(QChar('\n'));
++			}
++			if (!result.text.isEmpty()) {
++				result.text.append(QChar('\n'));
++			}
++		}
++	};
+ 	const auto filter = _paused && !_head && (_drag || !Full(_trim));
+ 	const auto add = [&](const Unit &unit, float64 start) {
+ 		const auto middle = start + (unit.start + unit.end) / 2.;
+@@ -542,6 +580,7 @@ VoiceLiveText::Composed VoiceLiveText::composed() const {
+ 		if (!was && !is) {
+ 			return;
+ 		}
++		addBreaks(middle);
+ 		append(
+ 			unit.text,
+ 			unit.join,
+@@ -557,10 +596,13 @@ VoiceLiveText::Composed VoiceLiveText::composed() const {
+ 		add(unit, 0.);
+ 	}
+ 	const auto &units = _recognizer->units();
+-	if (filter) {
++	if (filter || !_breaks.empty()) {
+ 		for (const auto &unit : units) {
+ 			add(unit, _start);
+ 		}
++		if (!filter) {
++			addBreaks(std::numeric_limits<float64>::infinity());
++		}
+ 	} else if (!units.empty()) {
+ 		const auto &text = _recognizer->text();
+ 		const auto join = units.front().join;
+@@ -723,7 +765,8 @@ void VoiceLiveText::updateGeometry() {
+ 	const auto line = st::historyTextStyle.font->height;
+ 	const auto padding = (_bar.height() - line) / 2;
+ 	const auto width = _bar.width() - _trailing - 2 * skip;
+-	const auto row = _settings->height();
++	const auto row = std::max(_settings->height(), _send->height());
++	const auto drop = row - _settings->height(); // telegram-custom
+ 	const auto left = _settings->width() + buttonSkip;
+ 	const auto inner = width
+ 		- skip
+@@ -738,14 +781,21 @@ void VoiceLiveText::updateGeometry() {
+ 		_bar.y() - skip - height() + rise);
+ 	const auto language = _language->entity()->width();
+ 	const auto enhance = _enhance->entity()->width();
+-	_settings->moveToLeft(0, 0);
+-	_language->moveToLeft(left, 0);
+-	_send->moveToLeft(left + language + buttonSkip, 0);
+-	_enhance->moveToLeft(left, 0);
+-	_styles->moveToLeft(left + enhance, 0);
++	_settings->moveToLeft(0, drop);
++	_language->moveToLeft(left, drop);
++	_newLine->moveToLeft(left + language + buttonSkip, drop);
++	_send->moveToLeft(
++		(left
++			+ language
++			+ buttonSkip
++			+ _newLine->entity()->width()
++			+ buttonSkip),
++		0);
++	_enhance->moveToLeft(left, drop);
++	_styles->moveToLeft(left + enhance, drop);
+ 	_reset->moveToLeft(
+ 		left + enhance + _styles->entity()->width() + buttonSkip,
+-		0);
++		drop);
+ 	_fieldSend->moveToRight(0, height() - _fieldSend->height());
+ 	const auto send = _fieldSend->geometry();
+ 	_loading->move(
+@@ -849,6 +899,7 @@ void VoiceLiveText::toggleRow(bool starting) {
+ 		}
+ 	};
+ 	toggle(_language, !_paused, instant);
++	toggle(_newLine, !_paused && has, fade);
+ 	toggle(_send, !_paused && has, fade);
+ 	toggle(_enhance, enhance, instant);
+ 	toggle(_styles, enhance, instant);
+@@ -869,6 +920,7 @@ void VoiceLiveText::animateRow(float64 paused) {
+ 	const auto listening = 1. - part(0, kPillDuration);
+ 	const auto enhance = part(kEnhanceDelay, kEnhanceDuration);
+ 	_language->setOpacity(listening);
++	_newLine->setOpacity(listening);
+ 	_send->setOpacity(listening);
+ 	_fieldSend->setOpacity(part(kSendDelay, kSendDuration));
+ 	_enhance->setOpacity(enhance);
+@@ -879,9 +931,10 @@ void VoiceLiveText::animateRow(float64 paused) {
+ }
+ 
+ void VoiceLiveText::finishRow() {
+-	const auto wraps = std::array<Ui::FadeWrap<Ui::RpWidget>*, 6>{
++	const auto wraps = std::array<Ui::FadeWrap<Ui::RpWidget>*, 7>{
+ 		_settings,
+ 		_language,
++		_newLine,
+ 		_send,
+ 		_fieldSend,
+ 		_enhance,
+@@ -1015,12 +1068,16 @@ void VoiceLiveText::setRowText(int available) {
+ 	};
+ 	const auto excess = [&] {
+ 		const auto width = HasSendText(_shown)
+-			? (st::historyRecordLiveButtonSkip + send->width())
++			? (st::historyRecordLiveButtonSkip * 2
++				+ _newLine->entity()->width()
++				+ send->width())
+ 			: 0;
+ 		return pill->width() + width - available;
+ 	};
+ 	language(_languageName);
+-	send->setText(rpl::single(_sendText));
++	send->setText(rpl::single(_finishing
++		? u"Finishing..."_q
++		: _sendText));
+ 	if (excess() > 0) {
+ 		chevron = false;
+ 		language(_languageName);
+@@ -1098,8 +1155,31 @@ void VoiceLiveText::popupMenu(not_null<QWidget*> anchor) {
+ }
+ 
+ void VoiceLiveText::sendText() {
+-	const auto text = _field ? _field->getLastText() : _shown;
+-	if (_styling || !HasSendText(text)) {
++	if (_styling
++		|| !HasSendText(_field ? _field->getLastText() : _shown)) {
++		return;
++	} else if (_fixed
++		|| _finishing
++		|| _finishGaveUp
++		|| _recognizer->finished()
++		|| _recognizer->state() == Speech::Recognizer::State::Unavailable) {
++		// telegram-custom: a second click sends what is there already.
++		submitText();
++		return;
++	}
++	// telegram-custom: the last words are still being recognized, wait.
++	_finishing = true;
++	_finishTimer.callOnce(kFinishTimeout);
++	_recognizer->stop();
++	layout();
++}
++
++void VoiceLiveText::submitText() {
++	_finishing = false;
++	_finishTimer.cancel();
++	const auto text = (_field ? _field->getLastText() : _shown).trimmed();
++	if (!HasSendText(text)) {
++		layout();
+ 		return;
+ 	}
+ 	crl::on_main(this, [=, submit = _submit] {
+@@ -1107,6 +1187,36 @@ void VoiceLiveText::sendText() {
+ 	});
+ }
+ 
++void VoiceLiveText::checkFinished() {
++	if (!_finishing) {
++		return;
++	} else if (_recognizer->state()
++		== Speech::Recognizer::State::Unavailable) {
++		finishFailed();
++	} else if (_recognizer->finished()) {
++		submitText();
++	} else {
++		_finishTimer.callOnce(kFinishTimeout);
++	}
++}
++
++void VoiceLiveText::finishFailed() {
++	_finishing = false;
++	_finishGaveUp = true;
++	_finishTimer.cancel();
++	layout();
++	_show->showToast(u"Some words may be missing. "
++		"Press Send again to send the text as it is."_q);
++}
++
++void VoiceLiveText::addLineBreak() {
++	if (_paused || _finishing || _fixed) {
++		return;
++	}
++	_breaks.push_back(_start + _recognizer->elapsed());
++	refresh();
++}
++
+ void VoiceLiveText::startEditing(QPoint point) {
+ 	_effects.clear();
+ 	_rebuild.clear();
+diff --git a/Telegram/SourceFiles/history/view/controls/history_view_voice_live_text.h b/Telegram/SourceFiles/history/view/controls/history_view_voice_live_text.h
+index a6921b6b0..d809572d9 100644
+--- a/Telegram/SourceFiles/history/view/controls/history_view_voice_live_text.h
++++ b/Telegram/SourceFiles/history/view/controls/history_view_voice_live_text.h
+@@ -123,6 +123,10 @@ private:
+ 	void showMenu();
+ 	void popupMenu(not_null<QWidget*> anchor);
+ 	void sendText();
++	void submitText();
++	void checkFinished();
++	void finishFailed();
++	void addLineBreak();
+ 	void startEditing(QPoint point);
+ 	void showStyles();
+ 	void showStylesBox();
+@@ -139,6 +143,7 @@ private:
+ 	const Fn<void(QString)> _submit;
+ 	const not_null<Ui::FadeWrap<Ui::IconButton>*> _settings;
+ 	const not_null<Ui::FadeWrap<Ui::RoundButton>*> _language;
++	const not_null<Ui::FadeWrap<Ui::RoundButton>*> _newLine;
+ 	const not_null<Ui::FadeWrap<Ui::RoundButton>*> _send;
+ 	const not_null<Ui::FadeWrap<Ui::IconButton>*> _fieldSend;
+ 	const not_null<Ui::FadeWrap<Ui::RoundButton>*> _enhance;
+@@ -150,6 +155,7 @@ private:
+ 	base::unique_qptr<Ui::InputField> _field;
+ 	Ui::BoxPointer _box;
+ 	base::Timer _styleTimer;
++	base::Timer _finishTimer;
+ 	Ui::Text::String _text{ 1 };
+ 	LiveTextEffects _effects;
+ 	LiveTextRebuild _rebuild;
+@@ -157,6 +163,7 @@ private:
+ 	QImage _shimmerMask;
+ 	QImage _shimmerFrame;
+ 	std::vector<Speech::Recognizer::Unit> _kept;
++	std::vector<float64> _breaks; // telegram-custom: line breaks, by time
+ 	std::optional<QString> _head;
+ 	std::optional<QString> _fixed;
+ 	std::optional<QString> _original;
+@@ -187,6 +194,8 @@ private:
+ 	bool _styling = false;
+ 	bool _originalFixed = false;
+ 	bool _completing = false;
++	bool _finishing = false; // telegram-custom: sends once all is recognized
++	bool _finishGaveUp = false;
+ 
+ };
+ 
+diff --git a/Telegram/SourceFiles/media/view/media_view.style b/Telegram/SourceFiles/media/view/media_view.style
+index 712d4b0cf..3d8d3d7b9 100644
+--- a/Telegram/SourceFiles/media/view/media_view.style
++++ b/Telegram/SourceFiles/media/view/media_view.style
+@@ -891,6 +891,13 @@ storiesComposeControls: ComposeControls(defaultComposeControls) {
+ 				iconOver: icon {{ "settings/language", storiesComposeGrayIcon }};
+ 				ripple: storiesComposeRipple;
+ 			}
++			newLine: RoundButton(historyRecordLiveNewLine) {
++				textFg: storiesComposeWhiteText;
++				textFgOver: storiesComposeWhiteText;
++				textBg: storiesComposeBg;
++				textBgOver: storiesComposeBgOver;
++				ripple: storiesComposeRipple;
++			}
+ 			send: RoundButton(historyRecordLiveSend) {
+ 				textFg: storiesComposeBlue;
+ 				textFgOver: storiesComposeBlue;
+diff --git a/Telegram/SourceFiles/speech/speech_recognizer.cpp b/Telegram/SourceFiles/speech/speech_recognizer.cpp
+index 3d6428edd..1872df4f5 100644
+--- a/Telegram/SourceFiles/speech/speech_recognizer.cpp
++++ b/Telegram/SourceFiles/speech/speech_recognizer.cpp
+@@ -355,6 +355,11 @@ bool Recognizer::finished() const {
+ 	return _finished;
+ }
+ 
++float64 Recognizer::elapsed() const { // telegram-custom
++	const auto lock = std::lock_guard(_shared->mutex);
++	return (int(_shared->samples.size()) - _from) / float64(kFrequency);
++}
++
+ void Recognizer::startRoute(Route route, QString shown) {
+ 	++_generation;
+ 	_route = std::move(route);
+diff --git a/Telegram/SourceFiles/speech/speech_recognizer.h b/Telegram/SourceFiles/speech/speech_recognizer.h
+index b59b66f8a..fa81516fd 100644
+--- a/Telegram/SourceFiles/speech/speech_recognizer.h
++++ b/Telegram/SourceFiles/speech/speech_recognizer.h
+@@ -59,6 +59,7 @@ public:
+ 	[[nodiscard]] bool automatic() const;
+ 	[[nodiscard]] QString variant() const;
+ 	[[nodiscard]] bool finished() const;
++	[[nodiscard]] float64 elapsed() const; // telegram-custom: units' clock
+ 
+ private:
+ 	struct Job {
+-- 
+2.56.1
+

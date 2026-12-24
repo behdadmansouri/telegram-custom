@@ -1,0 +1,232 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: telegram-custom <telegram-custom@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 09:53:16 -0500
+Subject: [PATCH] Windows identity
+
+Install and run next to the official client without touching anything of
+its: own app name (data folder %APPDATA%\Telegram Custom), instance pipe
+and lock GUID, AppUserModelID, Start Menu / autostart / Send To link
+names, toast activator CLSID, uninstall id and link handler names. The
+shared tg:// key is taken only when no other installed program has it.
+All of it is Windows only; on Linux AppName still reads Telegram Desktop.
+---
+ Telegram/SourceFiles/boxes/about_box.cpp      |  2 +-
+ Telegram/SourceFiles/config.h                 |  4 ++-
+ Telegram/SourceFiles/core/application.cpp     | 10 ++++--
+ Telegram/SourceFiles/core/launcher.cpp        |  4 +++
+ Telegram/SourceFiles/core/version.h           |  6 ++++
+ Telegram/SourceFiles/intro/intro_start.cpp    |  3 +-
+ .../SourceFiles/platform/win/specific_win.cpp |  6 ++--
+ .../win/windows_app_user_model_id.cpp         |  8 ++---
+ .../platform/win/windows_toast_activator.h    |  4 +--
+ .../SourceFiles/window/window_main_menu.cpp   |  3 +-
+ .../base/platform/win/base_url_scheme_win.cpp | 35 +++++++++++++++++--
+ 11 files changed, 67 insertions(+), 18 deletions(-)
+
+diff --git a/Telegram/SourceFiles/boxes/about_box.cpp b/Telegram/SourceFiles/boxes/about_box.cpp
+index 8bb6bb5e1..c2d8820f9 100644
+--- a/Telegram/SourceFiles/boxes/about_box.cpp
++++ b/Telegram/SourceFiles/boxes/about_box.cpp
+@@ -68,3 +68,3 @@ rpl::producer<TextWithEntities> Text3() {
+ void AboutBox(not_null<Ui::GenericBox*> box) {
+-	box->setTitle(u"Telegram Desktop"_q);
++	box->setTitle(AppName.utf16());
+ 
+diff --git a/Telegram/SourceFiles/config.h b/Telegram/SourceFiles/config.h
+index 744cbc147..e8c8ff303 100644
+--- a/Telegram/SourceFiles/config.h
++++ b/Telegram/SourceFiles/config.h
+@@ -35,3 +35,5 @@ enum {
+ inline const char *cGUIDStr() {
+-#ifndef OS_MAC_STORE
++#ifdef _WIN32 // telegram-custom: own single instance pipe and lock file
++	static const char *gGuidStr = "{348932BB-CDA9-4DFE-913A-63433D9F9C94}";
++#elif !defined OS_MAC_STORE // _WIN32
+ 	static const char *gGuidStr = "{87A94AB0-E370-4cde-98D3-ACC110C5967D}";
+diff --git a/Telegram/SourceFiles/core/application.cpp b/Telegram/SourceFiles/core/application.cpp
+index 0719b6d4f..fa6e23675 100644
+--- a/Telegram/SourceFiles/core/application.cpp
++++ b/Telegram/SourceFiles/core/application.cpp
+@@ -2244,2 +2244,6 @@ void Application::RegisterUrlScheme() {
+ 		: QString();
++	// telegram-custom: own link handler names on Windows
++	const auto shortName = Platform::IsWindows()
++		? u"tgcustom"_q
++		: u"tdesktop"_q;
+ 
+@@ -2250,3 +2254,3 @@ void Application::RegisterUrlScheme() {
+ 		.protocolName = u"Telegram Link"_q,
+-		.shortAppName = u"tdesktop"_q,
++		.shortAppName = shortName,
+ 		.longAppName = QCoreApplication::applicationName(),
+@@ -2261,3 +2265,3 @@ void Application::RegisterUrlScheme() {
+ 		.protocolName = u"TonSite Link"_q,
+-		.shortAppName = u"tdesktop"_q,
++		.shortAppName = shortName,
+ 		.longAppName = QCoreApplication::applicationName(),
+@@ -2272,3 +2276,3 @@ void Application::RegisterUrlScheme() {
+ 		.protocolName = u"Ton Link"_q,
+-		.shortAppName = u"tdesktop"_q,
++		.shortAppName = shortName,
+ 		.longAppName = QCoreApplication::applicationName(),
+diff --git a/Telegram/SourceFiles/core/launcher.cpp b/Telegram/SourceFiles/core/launcher.cpp
+index c58f229d0..cc0d44da9 100644
+--- a/Telegram/SourceFiles/core/launcher.cpp
++++ b/Telegram/SourceFiles/core/launcher.cpp
+@@ -343,3 +343,7 @@ void Launcher::init() {
+ 
++#ifdef Q_OS_WIN // telegram-custom: own registry key
++	QApplication::setApplicationName(u"TelegramCustom"_q);
++#else // Q_OS_WIN
+ 	QApplication::setApplicationName(u"TelegramDesktop"_q);
++#endif // Q_OS_WIN
+ 
+diff --git a/Telegram/SourceFiles/core/version.h b/Telegram/SourceFiles/core/version.h
+index 9d100a655..00c1e957c 100644
+--- a/Telegram/SourceFiles/core/version.h
++++ b/Telegram/SourceFiles/core/version.h
+@@ -20,2 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ // used in Updater.cpp and Setup.iss for Windows
++#ifdef _WIN32 // telegram-custom: own identity next to the official client
++constexpr auto AppId = "{ABFC8282-C77C-4258-ACA7-E0F184637739}"_cs;
++constexpr auto AppNameOld = "Telegram Custom (old)"_cs;
++constexpr auto AppName = "Telegram Custom"_cs;
++#else // _WIN32
+ constexpr auto AppId = "{53F49750-6209-4FBF-9CA8-7A333C87D1ED}"_cs;
+@@ -23,2 +28,3 @@ constexpr auto AppNameOld = "Telegram Win (Unofficial)"_cs;
+ constexpr auto AppName = "Telegram Desktop"_cs;
++#endif // _WIN32
+ constexpr auto AppFile = "Telegram"_cs;
+diff --git a/Telegram/SourceFiles/intro/intro_start.cpp b/Telegram/SourceFiles/intro/intro_start.cpp
+index 842e94f44..fe725eeb7 100644
+--- a/Telegram/SourceFiles/intro/intro_start.cpp
++++ b/Telegram/SourceFiles/intro/intro_start.cpp
+@@ -11,2 +11,3 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ #include "intro/intro_qr.h"
++#include "core/version.h"
+ #include "lang/lang_keys.h"
+@@ -26,3 +27,3 @@ StartWidget::StartWidget(
+ 	setMouseTracking(true);
+-	setTitleText(rpl::single(u"Telegram Desktop"_q));
++	setTitleText(rpl::single(AppName.utf16()));
+ 	setDescriptionText(tr::lng_intro_about());
+diff --git a/Telegram/SourceFiles/platform/win/specific_win.cpp b/Telegram/SourceFiles/platform/win/specific_win.cpp
+index 26b22e7b2..c898d30b2 100644
+--- a/Telegram/SourceFiles/platform/win/specific_win.cpp
++++ b/Telegram/SourceFiles/platform/win/specific_win.cpp
+@@ -192,3 +192,3 @@ bool ManageAppLink(
+ 		+ '\\'
+-		+ AppFile.utf16()
++		+ AppName.utf16()
+ 		+ u".lnk"_q;
+@@ -325,6 +325,6 @@ void psDoFixPrevious() {
+ 		if (SUCCEEDED(userDesktopRes)) {
+-			userDesktopLnk = QString::fromWCharArray(userDesktopFolder) + "\\Telegram.lnk";
++			userDesktopLnk = QString::fromWCharArray(userDesktopFolder) + "\\Telegram Custom.lnk";
+ 		}
+ 		if (SUCCEEDED(commonDesktopRes)) {
+-			commonDesktopLnk = QString::fromWCharArray(commonDesktopFolder) + "\\Telegram.lnk";
++			commonDesktopLnk = QString::fromWCharArray(commonDesktopFolder) + "\\Telegram Custom.lnk";
+ 		}
+diff --git a/Telegram/SourceFiles/platform/win/windows_app_user_model_id.cpp b/Telegram/SourceFiles/platform/win/windows_app_user_model_id.cpp
+index 3d051f4ce..f11123e16 100644
+--- a/Telegram/SourceFiles/platform/win/windows_app_user_model_id.cpp
++++ b/Telegram/SourceFiles/platform/win/windows_app_user_model_id.cpp
+@@ -30,3 +30,3 @@ const WCHAR AppUserModelIdBase[] = L"Telegram.TelegramDesktop.Store";
+ #else // OS_WIN_STORE
+-const WCHAR AppUserModelIdBase[] = L"Telegram.TelegramDesktop";
++const WCHAR AppUserModelIdBase[] = L"TelegramCustom.TelegramCustom";
+ #endif // OS_WIN_STORE
+@@ -215,3 +215,3 @@ void CleanupShortcut() {
+ 
+-	QString path = systemShortcutPath() + u"Telegram.lnk"_q;
++	QString path = systemShortcutPath() + u"Telegram Custom.lnk"_q;
+ 	std::wstring p = QDir::toNativeSeparators(path).toStdWString();
+@@ -347,3 +347,3 @@ bool checkInstalled(QString path = {}) {
+ 
+-	const auto installed = u"Telegram Desktop/Telegram.lnk"_q;
++	const auto installed = u"Telegram Custom/Telegram Custom.lnk"_q;
+ 	const auto old = u"Telegram Win (Unofficial)/Telegram.lnk"_q;
+@@ -369,3 +369,3 @@ bool ValidateShortcut() {
+ 
+-		path += u"Telegram.lnk"_q;
++		path += u"Telegram Custom.lnk"_q;
+ 		if (validateShortcutAt(path)) {
+diff --git a/Telegram/SourceFiles/platform/win/windows_toast_activator.h b/Telegram/SourceFiles/platform/win/windows_toast_activator.h
+index 0c859421f..1992a210e 100644
+--- a/Telegram/SourceFiles/platform/win/windows_toast_activator.h
++++ b/Telegram/SourceFiles/platform/win/windows_toast_activator.h
+@@ -14,4 +14,4 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ 
+-// {F11932D3-6110-4BBC-9B02-B2EC07A1BD19}
+-class DECLSPEC_UUID("F11932D3-6110-4BBC-9B02-B2EC07A1BD19") ToastActivator
++// {21A2323E-2DC0-4091-A338-C5AD1F24E8E3}
++class DECLSPEC_UUID("21A2323E-2DC0-4091-A338-C5AD1F24E8E3") ToastActivator
+ 	: public ::Microsoft::WRL::RuntimeClass<
+diff --git a/Telegram/SourceFiles/window/window_main_menu.cpp b/Telegram/SourceFiles/window/window_main_menu.cpp
+index 94ec7fe2c..52c923c72 100644
+--- a/Telegram/SourceFiles/window/window_main_menu.cpp
++++ b/Telegram/SourceFiles/window/window_main_menu.cpp
+@@ -24,2 +24,3 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ #include "core/update_channel.h"
++#include "core/version.h"
+ #include "data/data_changes.h"
+@@ -395,3 +396,3 @@ MainMenu::MainMenu(
+ 	_telegram->setMarkedText(tr::link(
+-		u"Telegram Desktop"_q,
++		AppName.utf16(),
+ 		u"https://desktop.telegram.org"_q));
+diff --git a/Telegram/lib_base/base/platform/win/base_url_scheme_win.cpp b/Telegram/lib_base/base/platform/win/base_url_scheme_win.cpp
+index 5e094e215..8e6cd19a8 100644
+--- a/Telegram/lib_base/base/platform/win/base_url_scheme_win.cpp
++++ b/Telegram/lib_base/base/platform/win/base_url_scheme_win.cpp
+@@ -9,2 +9,3 @@
+ #include <QtCore/QDir>
++#include <QtCore/QFileInfo>
+ 
+@@ -124,2 +125,29 @@ bool RegisterLegacy(Mode mode, const UrlSchemeDescriptor &d) {
+ 
++// telegram-custom: the bare protocol key (tg://) is shared by all clients.
++// Leave it alone while it opens another program that is still installed.
++bool LegacyTakenByOther(const UrlSchemeDescriptor &d) {
++	constexpr auto kBufferSize = DWORD(4096);
++	auto buffer = std::array<WCHAR, kBufferSize>{ 0 };
++	auto byteSize = DWORD((kBufferSize - 1) * sizeof(WCHAR));
++	const auto key = (d.protocol + "\\shell\\open\\command").toStdWString();
++	const auto queried = RegGetValue(
++		HKEY_CLASSES_ROOT,
++		key.c_str(),
++		nullptr,
++		RRF_RT_REG_SZ,
++		nullptr,
++		buffer.data(),
++		&byteSize);
++	if (queried != ERROR_SUCCESS) {
++		return false;
++	}
++	const auto command = QString::fromWCharArray(buffer.data()).trimmed();
++	const auto path = command.startsWith('"')
++		? command.mid(1, command.indexOf('"', 1) - 1)
++		: command.section(' ', 0, 0);
++	return !path.isEmpty()
++		&& QFileInfo::exists(path)
++		&& (QFileInfo(path) != QFileInfo(d.executable));
++}
++
+ void UnregisterLegacy(const UrlSchemeDescriptor &d) {
+@@ -186,3 +214,4 @@ bool FullRegister(Mode mode, const UrlSchemeDescriptor &descriptor) {
+ 	return RegisterDefaultProgram(mode, descriptor)
+-		&& RegisterLegacy(mode, descriptor);
++		&& (LegacyTakenByOther(descriptor)
++			|| RegisterLegacy(mode, descriptor));
+ }
+@@ -202,3 +231,5 @@ void UnregisterUrlScheme(const UrlSchemeDescriptor &descriptor) {
+ 		UnregisterDefaultProgram(descriptor);
+-		UnregisterLegacy(descriptor);
++		if (!LegacyTakenByOther(descriptor)) {
++			UnregisterLegacy(descriptor);
++		}
+ 	}
+-- 
+2.56.1
+

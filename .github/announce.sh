@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# Post a published release to the Telegram channel through the Bot API: the
-# file itself when it fits the bot upload limit, otherwise a link. The caption
+# Post a published release to the Telegram channel: the file itself, through the
+# Bot API up to its 50 MB limit and through send-file.py above that (a link if
+# that fails). The caption
 # says what changed since this platform's previous release, plus the patch list.
 # Skips cleanly (exit 0, a notice in the run) while the secrets are unset.
 #
 # Usage (in a workflow, after .github/release.sh, or from announce.yml to
 # re-post; GH_TOKEN, GH_REPO set; the tree checked out at the release commit):
 #   .github/announce.sh android|desktop|linux|windows <tag> <file>
-# Env: TELEGRAM_BOT_TOKEN, TELEGRAM_CHANNEL_ID (repo secrets)
+# Env: TELEGRAM_BOT_TOKEN, TELEGRAM_CHANNEL_ID, and for files over 50 MB
+#      TG_API_ID, TG_API_HASH (repo secrets)
 set -euo pipefail
 
 platform=$1 tag=$2 file=$3
@@ -37,19 +39,20 @@ else
 fi
 n=$(wc -l <<<"$changes")
 
-caption=$(
+make_caption() {   # $1: patches = with the patch list
     echo "<b>TG Custom · $(esc <<<"$title")</b>"
     head -5 <<<"$changes" | cut -c1-90 | esc | sed 's/^/• /'
     (( n > 5 )) && echo "  (+$((n - 5)) more)"
-    echo
-    echo "Patches on stock Telegram:"
-    for p in "$source"/patches/*.patch; do
+    [[ $1 == patches ]] && echo && echo "Patches on stock Telegram:" && for p in "$source"/patches/*.patch; do
         subject=$(awk '/^Subject: /{s=$0; while ((getline l) > 0 && l ~ /^ /) s = s l; print s; exit}' "$p")
         echo "· $(esc <<<"${subject#Subject: \[PATCH\] }")"
     done
     echo
     echo "<a href=\"$url\">Release notes, checksums, source</a>"
-)
+}
+# A caption holds 1024 characters. The patch list is in the release notes too.
+caption=$(make_caption patches)
+(( ${#caption} <= 1024 )) || caption=$(make_caption short)
 
 api="https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN"
 reply=$(mktemp)
@@ -76,15 +79,32 @@ if [[ $code != 200 ]]; then
     echo "::error::The bot works, but it cannot see the channel: $(jq -r .description "$reply"). Either the bot is not an administrator of the channel, or TELEGRAM_CHANNEL_ID is not that channel. See USAGE.md, announcements."
     exit 1
 fi
-# Bot API limits: 50 MB per uploaded file, 1024 characters per caption.
+# Files over the Bot API limit (50 MB). Returns non-zero when it did not work.
+send_big() {
+    [[ -n ${TG_API_ID:-} && -n ${TG_API_HASH:-} ]] || return 1
+    local root=()
+    (( EUID == 0 )) || root=(sudo)
+    if ! /usr/bin/python3 -c 'import telethon' 2> /dev/null; then
+        if command -v apt-get > /dev/null; then
+            "${root[@]}" apt-get update -qq
+            "${root[@]}" apt-get install -y -qq python3-telethon > /dev/null
+        else
+            "${root[@]}" pacman -S --noconfirm --needed python-telethon > /dev/null
+        fi || return 1
+    fi
+    timeout 1500 /usr/bin/python3 "$(dirname "$0")/send-file.py" "$chat" "$file" <<<"$caption"
+}
 # --form-string: with -F a value starting with < or @ (the caption, an
 # @channel) would be read as a file name.
-if (( $(stat -c %s "$file") < 50000000 && ${#caption} <= 1024 )); then
+size=$(( $(stat -c %s "$file") / 1000000 ))
+if (( size < 50 )); then
     how="the file"
     code=$(curl -sS -o "$reply" -w '%{http_code}' --form-string chat_id="$chat" \
         --form-string parse_mode=HTML --form-string caption="$caption" -F document=@"$file" "$api/sendDocument")
+elif send_big; then
+    how="the file ($size MB)" code=200
 else
-    how="a link ($(( $(stat -c %s "$file") / 1000000 )) MB is over the bot upload limit)"
+    how="a link ($size MB, the upload failed)"
     code=$(curl -sS -o "$reply" -w '%{http_code}' --form-string chat_id="$chat" \
         --form-string parse_mode=HTML --form-string text="$caption" "$api/sendMessage")
 fi

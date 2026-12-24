@@ -15,9 +15,7 @@ name: linux-portable
 on:
   workflow_dispatch:
   push:
-    # feat/linux-portable: a new workflow cannot be started by hand before it
-    # is on main. Only main publishes.
-    branches: [main, feat/linux-portable]
+    branches: [main]
     paths:
       - 'desktop/**'
       - '!desktop/install.sh'
@@ -261,4 +259,6 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
         run: .github/announce.sh linux "$RELEASE_TAG" out/*.tar.gz

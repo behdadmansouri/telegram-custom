@@ -17,3 +17,5 @@
 - 2026-12-23: desktop: opening an untrusted chat with a video no longer crashes Telegram; ghost mode removed (Telegram's rules forbid it). The channel post now says whether the bot or the channel id is wrong.
 - 2026-12-23: Android: ghost mode removed; Premium, Stars, Business and gifts moved to Settings → Premium & extras, with switches for Money and News (shown by default).
 - 2026-12-23: desktop: Premium, Stars, Gram, Business and gifts moved to Settings → Premium & extras; Money and News are back, each with a switch to hide it.
+- 2026-12-24: Windows installer and one Linux build for every distro; the channel gets the real files, also over 50 MB. Decided: ads stay hidden and the name stays, since this is for friends.
+- 2026-12-24: desktop: no birthday prompts; dictation sends only once the last words are recognized, has a new-line button and a bigger Send.
