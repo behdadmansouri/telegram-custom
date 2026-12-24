@@ -12,6 +12,7 @@ learned from AyuGram. Split out of `PC Manager ⚙️/` 2026-09-23.
   version Manjaro stable packages, on GitHub in a `manjarolinux/base` container (ccache-cached).
   Installs to `~/.local/opt/telegram-custom` (previous build kept as `.prev`), data in
   `~/.local/share/TelegramCustom`; the pacman `telegram-desktop` stays as fallback.
+- **Any-distro Linux build** (2026-12-23): `linux-portable.yml` uses upstream's own Rocky Linux 8 build image, made from the pinned tarball's Dockerfile (upstream's published image only follows its dev branch), updater off. One `.tar.gz` plus `install-linux.sh`, no AppImage: that needs FUSE and adds no menu entry. Same app id and data folder as the Manjaro build, so never both.
 - **Both platforms build on GitHub Actions only** (user, 2026-10-24: no build trees on the laptop;
   minutes are free for a public repo). The laptop installs the desktop Release with
   `desktop/install.sh --release`. A patch-writing source tree goes in `~/.cache/telegram-custom`

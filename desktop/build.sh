@@ -9,6 +9,8 @@
 # Usage: desktop/build.sh            (CI)
 #        desktop/build.sh --tree     (only the patched git tree, for writing a
 #                                     patch; see USAGE.md, delete it after)
+#        desktop/build.sh --source   (--tree plus the generated purple icons and
+#                                     build label; linux-portable.yml builds it)
 #        desktop/build.sh --fetch-only
 # Env:   JOBS (default 4), TG_API_ID/TG_API_HASH (or put them in .env),
 #        KEEP_GOING=1 to collect every compile error in one run
@@ -56,7 +58,7 @@ fetch_git() {  # url dir commit
         git -C "$dir" checkout -q --detach "$commit"
     fi
 }
-if [[ ${1:-} != --tree ]]; then
+if [[ ${1:-} != --tree && ${1:-} != --source ]]; then
     fetch_git https://github.com/tdlib/td.git "$td" "$TD_COMMIT"
     # tg_owt (WebRTC for calls) is built static from source since 7.3, as
     # Arch does: system abseil and libsrtp, bundled libyuv and sframe.
@@ -115,6 +117,10 @@ grep -q 'kCustomBuild = "dev";' "$about" || { echo "error: kCustomBuild placehol
 sed -i "s/kCustomBuild = \"dev\";/kCustomBuild = \"$label\";/" "$about"
 echo "build label: $label"
 git -C "$tree" -c user.name=custom -c user.email=custom@localhost commit -qam "generated: purple icons, build label"
+if [[ ${1:-} == --source ]]; then
+    echo "source ready: $tree"
+    exit 0
+fi
 
 # ccache when present (CI always has it).
 launcher=()
