@@ -28,7 +28,7 @@ set -eu
 cd "$HOME"
 sh ./install-linux.sh --file build.tar.gz
 app=$HOME/.local/opt/telegram-custom-portable
-for f in "$app/Telegram" "$app/TelegramHelpers/TelegramWidgetHelper"; do
+for f in "$app/Telegram" "$app/TelegramDesktop/TelegramWidgetHelper"; do
     libs=$(ldd "$f")
     if echo "$libs" | grep 'not found'; then exit 1; fi
 done

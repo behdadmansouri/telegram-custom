@@ -131,7 +131,7 @@ jobs:
           echo "TREE=$TG_CUSTOM_CACHE/src/tdesktop-$TDESKTOP_VERSION-full" >> "$GITHUB_ENV"
           mkdir -p ~/ccache
 
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: ~/ccache
           key: linux-ccache-${{ hashFiles('desktop/UPSTREAM') }}-${{ github.sha }}
@@ -140,7 +140,9 @@ jobs:
             linux-ccache-
 
       # Same call as upstream's linux.yml, Release instead of Debug. The updater
-      # stays off: it would replace this build with the official one.
+      # stays off: it would replace this build with the official one. A packaged
+      # build expects its widget helper in <libexecdir>/TelegramDesktop; with
+      # libexecdir = bin that is a folder next to the program.
       - name: Build
         env:
           TG_API_ID: ${{ secrets.TG_API_ID }}
@@ -157,6 +159,8 @@ jobs:
             -D CMAKE_CONFIGURATION_TYPES=Release \
             -D CMAKE_C_FLAGS_RELEASE="-O3 -DNDEBUG -fpch-preprocess" \
             -D CMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG -fpch-preprocess" \
+            -D CMAKE_INSTALL_BINDIR=bin \
+            -D CMAKE_INSTALL_LIBEXECDIR=bin \
             -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON \
             -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
             -D TDESKTOP_API_ID="$TG_API_ID" \
@@ -165,16 +169,24 @@ jobs:
           [[ ! -e $TREE/out/Release/Updater ]]
           df -h /
 
+      # Also after a failed build: compiling takes 90 minutes.
+      - uses: actions/cache/save@v4
+        if: always() && env.TREE != ''
+        with:
+          path: ~/ccache
+          key: linux-ccache-${{ hashFiles('desktop/UPSTREAM') }}-${{ github.sha }}
+
       - name: Package
         id: package
         run: |
           source desktop/UPSTREAM
           echo "version=$TDESKTOP_VERSION" >> "$GITHUB_OUTPUT"
           app=pack/telegram-custom
-          mkdir -p "$app/TelegramHelpers" out
+          mkdir -p "$app/TelegramDesktop" out
           strip -s -o "$app/Telegram" "$TREE/out/Release/Telegram"
-          # As built: Telegram checks this file's hash before it runs a widget.
-          cp "$TREE/out/Release/TelegramHelpers/TelegramWidgetHelper" "$app/TelegramHelpers/"
+          # Telegram looks for it here, relative to itself (LIBEXECDIR above).
+          strip -s -o "$app/TelegramDesktop/TelegramWidgetHelper" \
+            "$TREE/out/Release/TelegramDesktop/TelegramWidgetHelper"
           for s in 16 32 48 64 128 256 512; do
             install -Dm644 "$TREE/Telegram/Resources/art/icon$s.png" "$app/icons/${s}x$s/icon.png"
             install -Dm644 "$TREE/Telegram/Resources/art/icon$s@2x.png" "$app/icons/${s}x$s@2/icon.png"
