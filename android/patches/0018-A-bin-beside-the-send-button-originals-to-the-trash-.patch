@@ -1,0 +1,477 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: telegram-custom <telegram-custom@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 07:10:43 -0500
+Subject: [PATCH] A bin beside the send button: originals to the trash after
+ sending
+
+"Send and move to trash" was only behind a long press on send. Now a bin stands
+beside the send button wherever gallery photos and videos go to a chat: the
+attach menu, the photo viewer and editor opened from it, photos sent as files.
+Tap it and it turns red and stays so until tapped again; off by default.
+Shots taken with the attach menu's camera are included. As before nothing
+moves until the server has every item and the chat uploads nothing else, a send
+error calls it off, and it is Android's own trash after Android's own question.
+The long-press entry stays for a single send while the bin is off.
+---
+ .../telegram/messenger/CustomSettings.java    | 10 +++
+ .../org/telegram/messenger/SendAndTrash.java  | 72 ++++++++++++++++---
+ .../java/org/telegram/ui/ChatActivity.java    |  6 ++
+ .../ui/Components/ChatAttachAlert.java        | 54 ++++++++++++--
+ .../ChatAttachAlertDocumentLayout.java        |  3 +
+ .../ChatAttachAlertPhotoLayout.java           |  5 ++
+ .../telegram/ui/Components/TrashToggle.java   | 61 ++++++++++++++++
+ .../org/telegram/ui/PhotoPickerActivity.java  | 11 ++-
+ .../java/org/telegram/ui/PhotoViewer.java     |  7 ++
+ 9 files changed, 213 insertions(+), 16 deletions(-)
+ create mode 100644 TMessagesProj/src/main/java/org/telegram/ui/Components/TrashToggle.java
+
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java b/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java
+index 03ae54f..d50487d 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/CustomSettings.java
+@@ -24,6 +24,16 @@ public class CustomSettings {
+         return ApplicationLoader.applicationContext.getSharedPreferences("telegram_custom", Context.MODE_PRIVATE);
+     }
+ 
++    // The bin beside the send button (ui/Components/TrashToggle): originals go
++    // to the system trash after every send of gallery media. Off by default.
++    public static boolean isTrashAfterSend() {
++        return SendAndTrash.supported() && prefs().getBoolean("trashAfterSend", false);
++    }
++
++    public static void setTrashAfterSend(boolean value) {
++        prefs().edit().putBoolean("trashAfterSend", value).apply();
++    }
++
+     // Folders whose unread badge is hidden, by DialogFilter.id per account
+     // (toggled from the folder tab's long-press menu). 0 is "All chats".
+     private static String hiddenCountersKey(int account) {
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/SendAndTrash.java b/TMessagesProj/src/main/java/org/telegram/messenger/SendAndTrash.java
+index 41459e6..2d225c3 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/SendAndTrash.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/SendAndTrash.java
+@@ -3,6 +3,7 @@ package org.telegram.messenger;
+ import android.app.Activity;
+ import android.app.PendingIntent;
+ import android.content.ContentUris;
++import android.database.Cursor;
+ import android.net.Uri;
+ import android.os.Build;
+ import android.provider.MediaStore;
+@@ -27,30 +28,49 @@ public class SendAndTrash implements NotificationCenter.NotificationCenterDelega
+         return Build.VERSION.SDK_INT >= 30;
+     }
+ 
+-    // entries: the PhotoEntry values of the send, captured before it clears them.
++    /** Whether the path is a photo or video by its name: other files never go to the trash. */
++    public static boolean isMediaPath(String path) {
++        final int dot = path == null ? -1 : path.lastIndexOf('.');
++        final String mime = dot < 0 ? null : android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(path.substring(dot + 1).toLowerCase());
++        return mime != null && (mime.startsWith("image/") || mime.startsWith("video/"));
++    }
++
++    // entries: the PhotoEntry values of the send, captured before it clears
++    // them, or the paths of files sent as such.
+     public static void track(int account, long dialogId, Collection<Object> entries) {
+         if (!supported()) return;
+         ArrayList<Uri> uris = new ArrayList<>();
++        ArrayList<String> paths = new ArrayList<>();
+         for (Object o : entries) {
++            if (o instanceof String && isMediaPath((String) o)) paths.add((String) o);
+             if (!(o instanceof MediaController.PhotoEntry)) continue;
+             MediaController.PhotoEntry e = (MediaController.PhotoEntry) o;
+-            if (e.imageId <= 0) continue; // shot inside the attach menu, never in the gallery
++            if (e.imageId <= 0) { // shot inside the attach menu: Android files it under its path a moment later
++                if (e.path != null) paths.add(e.path);
++                continue;
++            }
+             uris.add(ContentUris.withAppendedId(e.isVideo ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI : MediaStore.Images.Media.EXTERNAL_CONTENT_URI, e.imageId));
+         }
+-        if (uris.isEmpty()) return;
+-        new SendAndTrash(account, dialogId, uris, entries.size());
++        if (uris.isEmpty() && paths.isEmpty()) return;
++        new SendAndTrash(account, dialogId, uris, paths, entries.size());
+     }
+ 
+     private final int account;
+     private final long dialogId;
+     private final ArrayList<Uri> uris;
++    private final ArrayList<String> paths; // not known by their gallery id, looked up at the end
+     private final int count;
+     private final HashSet<Integer> arrived = new HashSet<>(); // local ids; each arrival is posted twice
+ 
+-    private SendAndTrash(int account, long dialogId, ArrayList<Uri> uris, int count) {
++    private int arrivedCount;
++    private boolean failed;
++    private int idleChecks;
++
++    private SendAndTrash(int account, long dialogId, ArrayList<Uri> uris, ArrayList<String> paths, int count) {
+         this.account = account;
+         this.dialogId = dialogId;
+         this.uris = uris;
++        this.paths = paths;
+         this.count = count;
+         NotificationCenter.getInstance(account).addObserver(this, NotificationCenter.messageReceivedByServer);
+         NotificationCenter.getInstance(account).addObserver(this, NotificationCenter.messageSendError);
+@@ -64,25 +84,57 @@ public class SendAndTrash implements NotificationCenter.NotificationCenterDelega
+     @Override
+     public void didReceivedNotification(int id, int acc, Object... args) {
+         if (id == NotificationCenter.messageSendError) {
++            failed = true;
+             stop();
+             Toast.makeText(ApplicationLoader.applicationContext, "A send failed: nothing moved to trash", Toast.LENGTH_LONG).show();
+         } else if (id == NotificationCenter.messageReceivedByServer) {
+             TLRPC.Message msg = (TLRPC.Message) args[2];
+             if ((Long) args[3] != dialogId || msg == null || msg.media == null || msg.media instanceof TLRPC.TL_messageMediaEmpty) return;
+-            if (!arrived.add((Integer) args[0]) || arrived.size() < count) return;
+-            stop();
++            if (!(msg.media instanceof TLRPC.TL_messageMediaPhoto || msg.media instanceof TLRPC.TL_messageMediaDocument || msg.media instanceof TLRPC.TL_messageMediaPaidMedia)) return;
++            if (msg.media.document != null && (MessageObject.isStickerDocument(msg.media.document) || MessageObject.isVoiceDocument(msg.media.document) || MessageObject.isRoundVideoDocument(msg.media.document))) return;
++            if (!arrived.add((Integer) args[0])) return;
++            // a paid album is one message
++            arrivedCount += msg.media instanceof TLRPC.TL_messageMediaPaidMedia ? Math.max(1, ((TLRPC.TL_messageMediaPaidMedia) msg.media).extended_media.size()) : 1;
++            if (arrivedCount < count) return;
+             AndroidUtilities.runOnUIThread(this::whenChatIdle);
++            NotificationCenter.getInstance(account).removeObserver(this, NotificationCenter.messageReceivedByServer);
+         }
+     }
+ 
+     // Belt and braces: the count could include an unrelated media message in
+-    // the same chat, so also wait until nothing there is still uploading.
++    // the same chat, so also wait until nothing there is still uploading, for
++    // three seconds on end (a video may still be on its way into the queue). A
++    // send error in the meantime still calls it off.
+     private void whenChatIdle() {
+-        if (SendMessagesHelper.getInstance(account).getSendingMessageId(dialogId) != 0) {
++        if (failed) return;
++        idleChecks = SendMessagesHelper.getInstance(account).getSendingMessageId(dialogId) != 0 ? 0 : idleChecks + 1;
++        if (idleChecks < 4) {
+             AndroidUtilities.runOnUIThread(this::whenChatIdle, 1000);
+-        } else {
++            return;
++        }
++        stop();
++        if (paths.isEmpty()) {
+             askToTrash();
++            return;
++        }
++        Utilities.globalQueue.postRunnable(() -> {
++            for (String path : paths) {
++                final Uri uri = findInGallery(path);
++                if (uri != null) uris.add(uri);
++            }
++            if (!uris.isEmpty()) AndroidUtilities.runOnUIThread(this::askToTrash);
++        });
++    }
++
++    private static Uri findInGallery(String path) {
++        for (Uri table : new Uri[] {MediaStore.Images.Media.EXTERNAL_CONTENT_URI, MediaStore.Video.Media.EXTERNAL_CONTENT_URI}) {
++            try (Cursor cursor = ApplicationLoader.applicationContext.getContentResolver().query(table, new String[] {MediaStore.MediaColumns._ID}, MediaStore.MediaColumns.DATA + "=?", new String[] {path}, null)) {
++                if (cursor != null && cursor.moveToFirst()) return ContentUris.withAppendedId(table, cursor.getLong(0));
++            } catch (Exception e) {
++                FileLog.e(e);
++            }
+         }
++        return null;
+     }
+ 
+     // The system dialog needs a foreground activity; if the app is in the
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
+index 5fd7244..3897b22 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
+@@ -13324,6 +13324,8 @@ public class ChatActivity extends BaseFragment implements
+                         final HashMap<Object, Object> selectedPhotos = chatAttachAlert.getPhotoLayout().getSelectedPhotos();
+                         final ArrayList<Object> selectedPhotosOrder = chatAttachAlert.getPhotoLayout().getSelectedPhotosOrder();
+                         if (!selectedPhotos.isEmpty()) {
++                            // telegram-custom: the bin beside the send button
++                            final ArrayList<Object> toTrash = editingMessageObject == null && !isStickerMode && org.telegram.messenger.CustomSettings.isTrashAfterSend() ? new ArrayList<>(selectedPhotos.values()) : null;
+                             // telegram-custom: 2+ different captions vanish in an album bubble, so send them apart
+                             final boolean customGroupMedia = arg && (button == 4 || forceDocument || editingMessageObject != null || !org.telegram.messenger.CustomSettings.shouldUngroupCaptioned(selectedPhotos.values()));
+                             final int albumsCount = (int) Math.ceil(selectedPhotos.size() / 10f);
+@@ -13386,6 +13388,7 @@ public class ChatActivity extends BaseFragment implements
+                                     SendMessagesHelper.prepareSendingMedia(getAccountInstance(), photos, dialog_id, replyingMessageObject, getThreadMessage(), null, replyingQuote, button == 4 || forceDocument, customGroupMedia, editingMessageObject, notify, scheduleDate, scheduleRepeatPeriod, chatMode, updateStickersOrder, null, getMessageChatSendParams(), effectId, invertMedia, payStars, getSendMonoForumPeerId(), messageSuggestionParams);
+                                 }
+                             }
++                            if (toTrash != null) org.telegram.messenger.SendAndTrash.track(currentAccount, dialog_id, toTrash); // telegram-custom
+                             afterMessageSend();
+                             chatActivityEnterView.setFieldText("");
+                         }
+@@ -14777,6 +14780,9 @@ public class ChatActivity extends BaseFragment implements
+             }
+             getSendMessagesHelper().sendMessage(fmessages, dialog_id, false, false, true, 0, 0, null, -1, payStars, getSendMonoForumPeerId(), getSendMessageSuggestionParams());
+             SendMessagesHelper.prepareSendingDocuments(getAccountInstance(), files, files, null, caption, captionEntities, null, dialog_id, replyingMessageObject, getThreadMessage(), null, replyingQuote, editingMessageObject, notify, scheduleDate, scheduleRepeatPeriod, null, getMessageChatSendParams(), effectId, invertMedia, payStars, getSendMonoForumPeerId(), getSendMessageSuggestionParams());
++            if (editingMessageObject == null && !files.isEmpty() && org.telegram.messenger.CustomSettings.isTrashAfterSend()) { // telegram-custom
++                org.telegram.messenger.SendAndTrash.track(currentAccount, dialog_id, new ArrayList<>(files));
++            }
+             afterMessageSend();
+         }
+     }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlert.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlert.java
+index 395b48f..9d5e6f6 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlert.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlert.java
+@@ -3519,7 +3519,11 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
+         writeButtonContainer.setAlpha(0.0f);
+         writeButtonContainer.setClipChildren(false);
+         writeButtonContainer.setClipToPadding(false);
+-        containerView.addView(writeButtonContainer, LayoutHelper.createFrame(110, 50, Gravity.RIGHT | Gravity.BOTTOM));
++        containerView.addView(writeButtonContainer, LayoutHelper.createFrame(160, 50, Gravity.RIGHT | Gravity.BOTTOM)); // telegram-custom: was 110, room for the bin
++        trashToggle = new TrashToggle(context, getThemedColor(Theme.key_windowBackgroundWhiteGrayText2));
++        trashToggle.setVisibility(View.GONE);
++        trashToggle.setTranslationX(backgroundPaddingLeft);
++        writeButtonContainer.addView(trashToggle, LayoutHelper.createFrame(40, 50, Gravity.RIGHT | Gravity.BOTTOM));
+ 
+         writeButton = new ChatActivityEnterView.SendButton(context, R.drawable.send_plane_24, resourcesProvider) {
+             @Override
+@@ -3548,7 +3552,7 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
+             }
+         };
+         writeButton.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+-        writeButtonContainer.addView(writeButton, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
++        writeButtonContainer.addView(writeButton, 0, LayoutHelper.createFrame(110, LayoutHelper.MATCH_PARENT, Gravity.RIGHT)); // telegram-custom
+         writeButton.setTranslationX(backgroundPaddingLeft);
+         writeButton.setCircleSize(dp(52), dp(38));
+         writeButton.setCirclePadding(dp(7), dp(6));
+@@ -3979,7 +3983,7 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
+                     }
+                 });
+             }
+-            if (editingMessageObject == null && (currentAttachLayout == photoLayout || currentAttachLayout == photoPreviewLayout) && org.telegram.messenger.SendAndTrash.supported()) { // telegram-custom
++            if (editingMessageObject == null && (currentAttachLayout == photoLayout || currentAttachLayout == photoPreviewLayout) && org.telegram.messenger.SendAndTrash.supported() && !org.telegram.messenger.CustomSettings.isTrashAfterSend()) { // telegram-custom: once, while the bin is off
+                 options.add(R.drawable.msg_delete, "Send and move to trash", () -> {
+                     final long effectId = messageSendPreview != null ? messageSendPreview.getSelectedEffect() : 0;
+                     writeButton.setEffect(ChatAttachAlert.this.effectId = effectId);
+@@ -4176,6 +4180,46 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
+         }
+     }
+ 
++    // telegram-custom: the bin beside the send button, for photos and videos sent to a chat
++    private TrashToggle trashToggle;
++
++    public boolean canTrashAfterSend() {
++        return baseFragment instanceof ChatActivity && editingMessageObject == null && avatarPicker == 0 && !isPollAttach && !isStickerMode && !storyMediaPicker && !isPhotoPicker
++            && org.telegram.messenger.SendAndTrash.supported();
++    }
++
++    private boolean isTrashToggleShown() {
++        if (!canTrashAfterSend()) return false;
++        if (currentAttachLayout == photoLayout || currentAttachLayout == photoPreviewLayout) return true;
++        if (currentAttachLayout == documentLayout && documentLayout != null) {
++            for (String path : documentLayout.selectedFilesOrder) {
++                if (org.telegram.messenger.SendAndTrash.isMediaPath(path)) return true;
++            }
++        }
++        return false;
++    }
++
++    /** Places the bin left of the send button; the room the caption leaves for both. */
++    private int updateTrashToggle() {
++        final int sendWidth = Math.max(dp(48), writeButton.width());
++        final boolean shown = isTrashToggleShown();
++        trashToggle.setVisibility(shown ? View.VISIBLE : View.GONE);
++        trashToggle.refresh();
++        final int extra = shown ? dp(40) : 0;
++        setRightMargin(trashToggle, sendWidth);
++        setRightMargin(topCommentMoveButton, dp(60) + extra);
++        setRightMargin(topCommentTextView.getEditText(), dp(96) + extra);
++        return sendWidth + extra;
++    }
++
++    private static void setRightMargin(View view, int margin) {
++        final ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) view.getLayoutParams();
++        if (lp.rightMargin != margin) {
++            lp.rightMargin = margin;
++            view.setLayoutParams(lp);
++        }
++    }
++
+     private void checkUi_writeButtonContainerY() {
+         if (topCommentContainer == null || topCommentContainer.getVisibility() != View.VISIBLE || topCommentContainer.getAlpha() == 0) {
+             writeButtonContainer.setTranslationY(0);
+@@ -6267,7 +6311,7 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
+         writeButton.setStarsPrice(starsPrice, messagesCount);
+         if (commentTextView != null) {
+             ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) commentTextView.getLayoutParams();
+-            final int newRightMargin = Math.max(dp(48), writeButton.width());
++            final int newRightMargin = updateTrashToggle(); // telegram-custom
+             if (lp.rightMargin != newRightMargin) {
+                 lp.rightMargin = newRightMargin;
+                 commentTextView.setLayoutParams(lp);
+@@ -7627,7 +7671,7 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
+         writeButton.setStarsPrice(starsPrice, messagesCount);
+         if (commentTextView != null) {
+             ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) commentTextView.getLayoutParams();
+-            final int newRightMargin = Math.max(dp(48), writeButton.width());
++            final int newRightMargin = updateTrashToggle(); // telegram-custom
+             if (lp.rightMargin != newRightMargin) {
+                 lp.rightMargin = newRightMargin;
+                 commentTextView.setLayoutParams(lp);
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertDocumentLayout.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertDocumentLayout.java
+index 969ef6d..5600d4b 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertDocumentLayout.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertDocumentLayout.java
+@@ -976,6 +976,9 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
+         }
+         AlertsCreator.ensurePaidMessageConfirmation(parentAlert.currentAccount, parentAlert.getDialogId(), media.size() + parentAlert.getAdditionalMessagesCount(), payStars -> {
+             delegate.didSelectPhotos(media, notify, scheduleDate, 0, payStars);
++            if (parentAlert.baseFragment instanceof ChatActivity && parentAlert.getEditingMessageObject() == null && org.telegram.messenger.CustomSettings.isTrashAfterSend()) { // telegram-custom
++                org.telegram.messenger.SendAndTrash.track(parentAlert.currentAccount, parentAlert.getDialogId(), new ArrayList<>(photos.values()));
++            }
+         });
+     }
+ 
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertPhotoLayout.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertPhotoLayout.java
+index 5d2c116..ba90370 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertPhotoLayout.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertPhotoLayout.java
+@@ -276,6 +276,11 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
+     }
+ 
+     private class BasePhotoProvider extends PhotoViewer.EmptyPhotoViewerProvider {
++        @Override
++        public boolean canTrashAfterSend() { // telegram-custom
++            return parentAlert.canTrashAfterSend();
++        }
++
+         @Override
+         public boolean isPhotoChecked(int index) {
+             MediaController.PhotoEntry photoEntry = getPhotoEntryAtPosition(index);
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/TrashToggle.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/TrashToggle.java
+new file mode 100644
+index 0000000..1a162f8
+--- /dev/null
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/TrashToggle.java
+@@ -0,0 +1,61 @@
++package org.telegram.ui.Components;
++
++import android.content.Context;
++import android.graphics.PorterDuff;
++import android.view.Gravity;
++import android.widget.ImageView;
++import android.widget.Toast;
++
++import org.telegram.messenger.AndroidUtilities;
++import org.telegram.messenger.CustomSettings;
++import org.telegram.messenger.R;
++import org.telegram.ui.ActionBar.Theme;
++
++import java.util.ArrayList;
++
++// telegram-custom: the bin beside the send button. While it is red, the
++// photos and videos you send leave the gallery for the system trash once they
++// have arrived (messenger/SendAndTrash). The state is kept until you tap it again.
++public class TrashToggle extends ImageView {
++
++    private static final ArrayList<TrashToggle> attached = new ArrayList<>(); // the viewer's one lies over the sheet's
++
++    private final int offColor;
++
++    public TrashToggle(Context context, int offColor) {
++        super(context);
++        this.offColor = offColor;
++        setScaleType(ScaleType.CENTER);
++        setImageResource(R.drawable.msg_delete);
++        setContentDescription("Move to trash after sending");
++        setOnClickListener(v -> {
++            final boolean on = !CustomSettings.isTrashAfterSend();
++            CustomSettings.setTrashAfterSend(on);
++            for (TrashToggle toggle : attached) toggle.refresh();
++            final Toast toast = Toast.makeText(context, on ? "After sending, Android asks to move the originals to the trash" : "The originals stay in the gallery", Toast.LENGTH_SHORT);
++            toast.setGravity(Gravity.CENTER, 0, 0);
++            toast.show();
++        });
++        refresh();
++    }
++
++    @Override
++    protected void onAttachedToWindow() {
++        super.onAttachedToWindow();
++        attached.add(this);
++        refresh();
++    }
++
++    @Override
++    protected void onDetachedFromWindow() {
++        super.onDetachedFromWindow();
++        attached.remove(this);
++    }
++
++    public void refresh() {
++        final boolean on = CustomSettings.isTrashAfterSend();
++        setSelected(on);
++        setBackground(on ? Theme.createInsetRoundRectDrawable(0xFFE53935, AndroidUtilities.dp(18), AndroidUtilities.dp(3), AndroidUtilities.dp(5)) : null);
++        setColorFilter(on ? 0xFFFFFFFF : offColor, PorterDuff.Mode.SRC_IN);
++    }
++}
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/PhotoPickerActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/PhotoPickerActivity.java
+index 576e0a1..aa4a951 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/PhotoPickerActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/PhotoPickerActivity.java
+@@ -206,6 +206,11 @@ public class PhotoPickerActivity extends BaseFragment implements NotificationCen
+     private final int selectorKey;
+ 
+     private PhotoViewer.PhotoViewerProvider provider = new PhotoViewer.EmptyPhotoViewerProvider() {
++        @Override
++        public boolean canTrashAfterSend() { // telegram-custom: photos sent as files
++            return isDocumentsPicker && chatActivity != null && org.telegram.messenger.SendAndTrash.supported();
++        }
++
+         @Override
+         public boolean scaleToFill() {
+             return false;
+@@ -1003,7 +1008,11 @@ public class PhotoPickerActivity extends BaseFragment implements NotificationCen
+             EditTextBoldCursor editText = commentTextView.getEditText();
+             editText.setMaxLines(1);
+             editText.setSingleLine(true);
+-            frameLayout2.addView(commentTextView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT, 0, 0, 84, 0));
++            final boolean trash = isDocumentsPicker && chatActivity != null && org.telegram.messenger.SendAndTrash.supported(); // telegram-custom
++            frameLayout2.addView(commentTextView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT, 0, 0, trash ? 126 : 84, 0));
++            if (trash) {
++                frameLayout2.addView(new org.telegram.ui.Components.TrashToggle(context, Theme.getColor(Theme.key_windowBackgroundWhiteGrayIcon)), LayoutHelper.createFrame(44, 48, Gravity.TOP | Gravity.RIGHT, 0, 0, 80, 0));
++            }
+             if (caption != null) {
+                 commentTextView.setText(caption);
+             }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/PhotoViewer.java b/TMessagesProj/src/main/java/org/telegram/ui/PhotoViewer.java
+index cf5884d..c212077 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/PhotoViewer.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/PhotoViewer.java
+@@ -919,6 +919,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
+     private ActionBarMenuSubItem castItem;
+     private CastMediaRouteButton castItemButton;
+     private LinearLayout itemsLayout;
++    private org.telegram.ui.Components.TrashToggle trashToggle; // telegram-custom
+     private SpeedButtonsLayout chooseSpeedLayout;
+     private ChooseDownloadQualityLayout chooseDownloadQualityLayout;
+     private Map<View, Boolean> actionBarItemsVisibility = new HashMap<>(3);
+@@ -3066,6 +3067,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
+         default long getDialogId() { return 0; }
+         default boolean canSchedule() { return false; }
+         default boolean canSetTimer() { return false; }
++        default boolean canTrashAfterSend() { return false; } // telegram-custom
+         default boolean canSendAsFile() { return true; }
+ 
+         default boolean forceAllInGroup() {
+@@ -7779,6 +7781,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
+         tuneItem.setImageResource(R.drawable.media_settings);
+         tuneItem.setBackground(Theme.createInsetRoundRectDrawable(0x10FFFFFF, dp(22), dp(4), dp(6)));
+         itemsLayout.addView(tuneItem, LayoutHelper.createLinear(48, 48));
++        trashToggle = new org.telegram.ui.Components.TrashToggle(parentActivity, 0xFFFFFFFF); // telegram-custom: the last one, beside the send button
++        trashToggle.setVisibility(View.GONE);
++        itemsLayout.addView(trashToggle, LayoutHelper.createLinear(48, 48));
+         tuneItem.setOnClickListener(v -> {
+             if (v.getAlpha() < .9f) return;
+             cancelStickerClippingMode();
+@@ -14476,6 +14481,8 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
+ //                    captionEditText.onCreate();
+ //                }
+ //            }
++            trashToggle.setVisibility(sendPhotoType == 0 && placeProvider != null && placeProvider.canTrashAfterSend() ? View.VISIBLE : View.GONE); // telegram-custom
++            trashToggle.refresh();
+             if (sendPhotoType != SELECT_TYPE_NO_SELECT) {
+                 if (!sendPhotoTypeIsPollMediaEdit) {
+                     pickerView.setVisibility(View.VISIBLE);
+-- 
+2.56.1
+

@@ -1,0 +1,181 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: telegram-custom <telegram-custom@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 07:13:17 -0500
+Subject: [PATCH] The attach menu starts the camera only on a tap
+
+The camera cell showed a live picture, so opening the attach menu started the
+camera (and asked for its permission). It is a plain tile now; the camera
+starts from the tap on it and is let go when it closes.
+---
+ .../ChatAttachAlertPhotoLayout.java           | 56 ++++++++++++++++---
+ 1 file changed, 47 insertions(+), 9 deletions(-)
+
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertPhotoLayout.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertPhotoLayout.java
+index ba90370..446d170 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertPhotoLayout.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlertPhotoLayout.java
+@@ -971,6 +971,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
+             }
+             if (Build.VERSION.SDK_INT >= 23) {
+                 if (adapter.needCamera && selectedAlbumEntry == galleryAlbumEntry && position == 0 && noCameraPermissions) {
++                    cameraWanted = openCameraWhenReady = true; // telegram-custom: opens once allowed
+                     try {
+                         fragment.getParentActivity().requestPermissions(new String[]{Manifest.permission.CAMERA}, 18);
+                     } catch (Exception ignore) {
+@@ -1595,6 +1596,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
+     private void openCameraWithPermissionCheck() {
+         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+             if (ContextCompat.checkSelfPermission(parentAlert.baseFragment.getParentActivity(), Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
++                cameraWanted = openCameraWhenReady = true; // telegram-custom: opens once allowed
+                 try {
+                     parentAlert.baseFragment.getParentActivity().requestPermissions(new String[]{Manifest.permission.CAMERA}, 18);
+                 } catch (Exception ignore) {
+@@ -1606,6 +1608,14 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
+     }
+ 
+     private void openCameraByClick() {
++        if (SharedConfig.inappCamera && cameraView == null) { // telegram-custom: started now, opens as soon as it exists
++            cameraWanted = openCameraWhenReady = true;
++            checkCamera(true);
++            if (cameraView == null && CameraController.getInstance().isCameraInitied()) {
++                cameraWanted = openCameraWhenReady = false; // not now (a video call has it): the next tap tries again
++            }
++            return;
++        }
+         if (SharedConfig.inappCamera) {
+             openCamera(true);
+         } else {
+@@ -2522,10 +2532,26 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
+         }
+     }
+ 
++    // telegram-custom: the camera runs only from the tap on its tile until it is
++    // closed again; the tile itself is a plain picture. (No preview, no
++    // permission question and no camera start by opening the sheet.)
++    private boolean cameraWanted;
++    private boolean openCameraWhenReady;
++
++    private void releaseCameraAfterUse() {
++        cameraWanted = openCameraWhenReady = false;
++        final CameraViewInternal view = cameraView;
++        hideCamera(true);
++        if (view != null) view.setVisibility(INVISIBLE);
++        checkCameraViewPosition();
++        if (gridView != null) gridView.invalidate();
++    }
++
+     public void checkCamera(boolean request) {
+         if (parentAlert.destroyed || !needCamera) {
+             return;
+         }
++        final boolean mayStart = cameraWanted; // telegram-custom
+         boolean old = deviceHasGoodCamera;
+         boolean old2 = noCameraPermissions;
+         BaseFragment fragment = parentAlert.baseFragment;
+@@ -2540,7 +2566,8 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
+         } else {
+             if (Build.VERSION.SDK_INT >= 23) {
+                 if (noCameraPermissions = (fragment.getParentActivity().checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)) {
+-                    if (request) {
++                    cameraWanted = openCameraWhenReady = false; // telegram-custom
++                    if (false && request) { // telegram-custom: the tile asks when tapped
+                         try {
+                             parentAlert.baseFragment.getParentActivity().requestPermissions(new String[]{Manifest.permission.CAMERA, Manifest.permission.READ_EXTERNAL_STORAGE}, 17);
+                         } catch (Exception ignore) {
+@@ -2549,13 +2576,13 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
+                     }
+                     deviceHasGoodCamera = false;
+                 } else {
+-                    if (request || SharedConfig.hasCameraCache) {
++                    if (mayStart && (request || SharedConfig.hasCameraCache)) {
+                         CameraController.getInstance().initCamera(null);
+                     }
+                     deviceHasGoodCamera = CameraController.getInstance().isCameraInitied();
+                 }
+             } else {
+-                if (request || SharedConfig.hasCameraCache) {
++                if (mayStart && (request || SharedConfig.hasCameraCache)) {
+                     CameraController.getInstance().initCamera(null);
+                 }
+                 deviceHasGoodCamera = CameraController.getInstance().isCameraInitied();
+@@ -2564,7 +2591,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
+         if ((old != deviceHasGoodCamera || old2 != noCameraPermissions) && adapter != null) {
+             adapter.notifyDataSetChanged();
+         }
+-        if (!parentAlert.destroyed && parentAlert.isShowing() && deviceHasGoodCamera && parentAlert.getBackDrawable().getAlpha() != 0 && !cameraOpened) {
++        if (!parentAlert.destroyed && parentAlert.isShowing() && deviceHasGoodCamera && cameraWanted && parentAlert.getBackDrawable().getAlpha() != 0 && !cameraOpened) {
+             showCamera();
+         }
+     }
+@@ -2844,7 +2871,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
+     }
+ 
+     public void showCamera() {
+-        if (parentAlert.paused || !mediaEnabled || !CameraView.isCameraAllowed()) {
++        if (!cameraWanted || parentAlert.paused || !mediaEnabled || !CameraView.isCameraAllowed()) { // telegram-custom: cameraWanted
+             return;
+         }
+         if (cameraView == null) {
+@@ -2959,6 +2986,10 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
+             cameraView.setTranslationX(cameraViewLocation[0]);
+             // cameraView.setTranslationY(cameraViewLocation[1]);
+         }
++        if (openCameraWhenReady) { // telegram-custom
++            openCameraWhenReady = false;
++            openCamera(true);
++        }
+     }
+ 
+     public void hideCamera(boolean async) {
+@@ -3193,6 +3224,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
+                         cameraView.setFpsLimit(30);
+                         cameraView.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+                     }
++                    releaseCameraAfterUse(); // telegram-custom
+                 }
+             });
+             animatorSet.start();
+@@ -3233,6 +3265,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
+         if (!LiteMode.isEnabled(LiteMode.FLAGS_CHAT) && cameraView != null) {
+             cameraView.showTexture(false, animated);
+         }
++        if (!animated) releaseCameraAfterUse(); // telegram-custom
+     }
+ 
+     float animationClipTop;
+@@ -5404,16 +5437,16 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
+             }
+ 
+             if (cameraDrawable != null) {
+-                final int s = dp(24);
+-                final int x = right - dp(7) - s;
+-                final int y = top + dp(7);
++                final int s = dp(cameraView == null ? 36 : 24); // telegram-custom: in the middle of the plain tile
++                final int x = cameraView == null ? (left + right - s) / 2 : right - dp(7) - s;
++                final int y = cameraView == null ? (top + bottom - s) / 2 : top + dp(7);
+                 cameraDrawable.setBounds(x, y, x + s, y + s);
+                 cameraDrawable.draw(c);
+             }
+ 
+             c.restore();
+ 
+-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
++            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O && cameraView != null) {
+                 // no onDescendantInvalidated below O: a new preview frame can't be noticed, so redraw every frame
+                 gridView.invalidate();
+             }
+@@ -5479,6 +5512,11 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
+         }
+ 
+         public void updateBitmap() {
++            if (true) { // telegram-custom: a plain tile, not the last thing the camera saw
++                placeholderDrawable = new android.graphics.drawable.ColorDrawable(0xFF4A5058);
++                if (gridView != null) gridView.invalidate();
++                return;
++            }
+             Bitmap bitmap = null;
+             try {
+                 File file = new File(ApplicationLoader.getFilesDirFixed(), "cthumb.jpg");
+-- 
+2.56.1
+

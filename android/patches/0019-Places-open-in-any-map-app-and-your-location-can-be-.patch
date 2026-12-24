@@ -1,0 +1,290 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: telegram-custom <telegram-custom@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 07:12:03 -0500
+Subject: [PATCH] Places open in any map app, and your location can be sent
+ without Google
+
+Tapping a place in a chat, a poll, a profile or the recent actions, and
+Directions on our own map, go out as a geo: link, so Organic Maps, OsmAnd or
+whichever map app you have takes them. A live location keeps our own map where
+Google Maps is installed. Location in the attach menu asked to install Google
+Maps when it was missing; now it finds the phone with Android's own location
+service, shows the coordinates and how exact they are, and sends them on Send.
+---
+ .../telegram/ui/ChannelAdminLogActivity.java  |   1 +
+ .../java/org/telegram/ui/ChatActivity.java    |   5 +
+ .../ui/Components/ChatAttachAlert.java        |   4 +
+ .../org/telegram/ui/Components/MapLinks.java  | 169 ++++++++++++++++++
+ .../ui/Components/SharedMediaLayout.java      |   1 +
+ .../org/telegram/ui/LocationActivity.java     |   1 +
+ .../java/org/telegram/ui/ProfileActivity.java |   4 +
+ 7 files changed, 185 insertions(+)
+ create mode 100644 TMessagesProj/src/main/java/org/telegram/ui/Components/MapLinks.java
+
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ChannelAdminLogActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ChannelAdminLogActivity.java
+index 9f56775..8a4696c 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/ChannelAdminLogActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/ChannelAdminLogActivity.java
+@@ -3173,6 +3173,7 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
+                                 alertUserOpenError(message);
+                             }
+                         } else if (message.type == MessageObject.TYPE_GEO) {
++                            if (org.telegram.ui.Components.MapLinks.open(ChannelAdminLogActivity.this, MessageObject.getMedia(message))) return; // telegram-custom
+                             if (!AndroidUtilities.isMapsInstalled(ChannelAdminLogActivity.this)) {
+                                 return;
+                             }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
+index 3897b22..a8f4f57 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
+@@ -42963,6 +42963,7 @@ public class ChatActivity extends BaseFragment implements
+             if (media.webpage != null) {
+                 didPressWebPage(cell, media.webpage, media.webpage.url, media.safe);
+             } else if (media.geo != null) {
++                if (org.telegram.ui.Components.MapLinks.open(ChatActivity.this, media)) return; // telegram-custom
+                 if (!AndroidUtilities.isMapsInstalled(ChatActivity.this)) {
+                     return;
+                 }
+@@ -43368,6 +43369,10 @@ public class ChatActivity extends BaseFragment implements
+                     alertUserOpenError(message);
+                 }
+             } else if (message.type == MessageObject.TYPE_GEO) {
++                // telegram-custom: into whichever map app you have; a live location moves, so it keeps our own map where Google's is there
++                if ((!message.isLiveLocation() || !org.telegram.ui.Components.MapLinks.isGoogleMapsInstalled()) && org.telegram.ui.Components.MapLinks.open(ChatActivity.this, MessageObject.getMedia(message))) {
++                    return;
++                }
+                 if (!AndroidUtilities.isMapsInstalled(ChatActivity.this)) {
+                     return;
+                 }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlert.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlert.java
+index 9d5e6f6..f16f7f6 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlert.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlert.java
+@@ -2766,6 +2766,10 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
+                     if (!plainTextEnabled && checkCanRemoveRestrictionsByBoosts()) {
+                         return;
+                     }
++                    if (plainTextEnabled && !isPollAttach && locationActivityDelegate == null && baseFragment instanceof ChatActivity && !MapLinks.isGoogleMapsInstalled()) { // telegram-custom
++                        MapLinks.sendCurrentLocation((ChatActivity) baseFragment, () -> dismiss(true));
++                        return;
++                    }
+                     if (!AndroidUtilities.isMapsInstalled(baseFragment)) {
+                         return;
+                     }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/MapLinks.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/MapLinks.java
+new file mode 100644
+index 0000000..6899a15
+--- /dev/null
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/MapLinks.java
+@@ -0,0 +1,169 @@
++package org.telegram.ui.Components;
++
++import android.Manifest;
++import android.content.Context;
++import android.content.Intent;
++import android.location.Location;
++import android.location.LocationManager;
++import android.net.Uri;
++import android.text.TextUtils;
++import android.widget.Toast;
++
++import org.telegram.messenger.AndroidUtilities;
++import org.telegram.messenger.ApplicationLoader;
++import org.telegram.messenger.FileLog;
++import org.telegram.messenger.LocaleController;
++import org.telegram.messenger.R;
++import org.telegram.messenger.SendMessagesHelper;
++import org.telegram.tgnet.TLRPC;
++import org.telegram.ui.ActionBar.AlertDialog;
++import org.telegram.ui.ActionBar.BaseFragment;
++import org.telegram.ui.ChatActivity;
++
++import java.util.Locale;
++
++// telegram-custom: places without Google. A place opens as a geo: link, which
++// any map app takes, and "my current location" can be sent with nothing but
++// Android's own location service.
++public class MapLinks {
++
++    public static boolean isGoogleMapsInstalled() {
++        try {
++            ApplicationLoader.applicationContext.getPackageManager().getApplicationInfo(ApplicationLoader.getMapsProvider().getMapsAppPackageName(), 0);
++            return true;
++        } catch (Exception e) {
++            return false;
++        }
++    }
++
++    /** False when no installed app takes geo: links. */
++    public static boolean open(BaseFragment fragment, double lat, double lon, String label) {
++        final String point = lat + "," + lon;
++        return start(fragment, "geo:" + point + "?q=" + point + (TextUtils.isEmpty(label) ? "" : "(" + Uri.encode(label) + ")"));
++    }
++
++    public static boolean openAddress(BaseFragment fragment, String address) {
++        return start(fragment, "geo:0,0?q=" + Uri.encode(address));
++    }
++
++    public static boolean open(BaseFragment fragment, TLRPC.MessageMedia media) {
++        return media != null && media.geo != null && open(fragment, media.geo.lat, media.geo._long, media.title);
++    }
++
++    private static boolean start(BaseFragment fragment, String link) {
++        if (fragment == null || fragment.getParentActivity() == null) return false;
++        try {
++            fragment.getParentActivity().startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(link)));
++            return true;
++        } catch (Exception e) {
++            FileLog.e(e);
++            return false;
++        }
++    }
++
++    /** Finds the phone, shows what it found, sends it once you say so. */
++    public static void sendCurrentLocation(ChatActivity chat, Runnable whenSent) {
++        if (hasPermission()) {
++            locate(chat, whenSent);
++            return;
++        }
++        PermissionRequest.requestPermissions(new String[] {Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, results -> {
++            if (hasPermission()) {
++                locate(chat, whenSent);
++            } else if (chat.getParentActivity() != null && !chat.getParentActivity().shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION)) {
++                PermissionRequest.showPermissionSettings(Manifest.permission.ACCESS_COARSE_LOCATION); // refused for good
++            }
++        });
++    }
++
++    private static boolean hasPermission() {
++        return PermissionRequest.hasPermission(Manifest.permission.ACCESS_FINE_LOCATION) || PermissionRequest.hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION);
++    }
++
++    private static void locate(ChatActivity chat, Runnable whenSent) {
++        if (chat.getParentActivity() == null) return;
++        final LocationManager manager = (LocationManager) ApplicationLoader.applicationContext.getSystemService(Context.LOCATION_SERVICE);
++        if (manager.getProviders(true).isEmpty() || !manager.isProviderEnabled(LocationManager.GPS_PROVIDER) && !manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
++            Toast.makeText(chat.getParentActivity(), LocaleController.getString(R.string.GpsDisabledAlertText), Toast.LENGTH_LONG).show();
++            return;
++        }
++        final AlertDialog progress = new AlertDialog(chat.getParentActivity(), AlertDialog.ALERT_TYPE_SPINNER);
++        final SendMessagesHelper.LocationProvider provider = new SendMessagesHelper.LocationProvider();
++        final int[] tries = {0};
++        final boolean[] over = {false};
++        provider.setDelegate(new SendMessagesHelper.LocationProvider.LocationProviderDelegate() {
++            @Override
++            public void onLocationAcquired(Location location) {
++                if (over[0]) return;
++                over[0] = true;
++                final Location found = new Location(location);
++                progress.dismiss();
++                confirm(chat, found, whenSent);
++            }
++
++            @Override
++            public void onUnableLocationAcquire() {
++                if (over[0]) return;
++                if (++tries[0] < 8) { // five seconds each: a cold GPS takes its time
++                    AndroidUtilities.runOnUIThread(() -> {
++                        if (!over[0]) provider.start();
++                    });
++                    return;
++                }
++                over[0] = true;
++                progress.dismiss();
++                Toast.makeText(ApplicationLoader.applicationContext, "No location found. Try again near a window or outside.", Toast.LENGTH_LONG).show();
++            }
++        });
++        progress.setOnCancelListener(d -> {
++            if (over[0]) return;
++            over[0] = true;
++            provider.stop();
++        });
++        progress.show();
++        provider.start();
++    }
++
++    private static void confirm(ChatActivity chat, Location location, Runnable whenSent) {
++        if (chat.getParentActivity() == null) return;
++        final long ageMinutes = Math.max(0, (System.currentTimeMillis() - location.getTime()) / 60000);
++        String text = String.format(Locale.US, "%.5f, %.5f", location.getLatitude(), location.getLongitude());
++        if (location.hasAccuracy()) {
++            text += "\n" + LocaleController.formatString(R.string.AccurateTo, LocaleController.formatDistance(location.getAccuracy(), 0));
++        }
++        if (ageMinutes >= 2) {
++            text += "\nLast known, " + ageMinutes + " min ago";
++        }
++        final AlertDialog dialog = new AlertDialog.Builder(chat.getParentActivity(), chat.getResourceProvider())
++            .setTitle(LocaleController.getString(R.string.SendLocation))
++            .setMessage(text)
++            .setPositiveButton(LocaleController.getString(R.string.Send), (d, w) -> send(chat, location, whenSent))
++            .setNeutralButton(LocaleController.getString(R.string.OpenInMaps), (d, w) -> {
++                if (!open(chat, location.getLatitude(), location.getLongitude(), null)) {
++                    Toast.makeText(ApplicationLoader.applicationContext, "No map app found", Toast.LENGTH_SHORT).show();
++                }
++                confirm(chat, location, whenSent); // waits here when you come back from the map
++            })
++            .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
++            .create();
++        dialog.show();
++    }
++
++    private static void send(ChatActivity chat, Location location, Runnable whenSent) {
++        final TLRPC.TL_messageMediaGeo media = new TLRPC.TL_messageMediaGeo();
++        media.geo = new TLRPC.TL_geoPoint();
++        media.geo.lat = AndroidUtilities.fixLocationCoord(location.getLatitude());
++        media.geo._long = AndroidUtilities.fixLocationCoord(location.getLongitude());
++        AlertsCreator.ensurePaidMessageConfirmation(chat.getCurrentAccount(), chat.getDialogId(), 1, payStars -> {
++            if (chat.isInScheduleMode()) {
++                AlertsCreator.createScheduleDatePickerDialog(chat.getParentActivity(), chat.getDialogId(), (notify, scheduleDate, scheduleRepeatPeriod) -> {
++                    chat.didSelectLocation(media, 0, notify, scheduleDate, payStars);
++                    whenSent.run();
++                }, chat.getResourceProvider());
++            } else {
++                chat.didSelectLocation(media, 0, true, 0, payStars);
++                whenSent.run();
++            }
++        });
++    }
++}
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/SharedMediaLayout.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/SharedMediaLayout.java
+index 08f09ab..162f382 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/SharedMediaLayout.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/SharedMediaLayout.java
+@@ -8730,6 +8730,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
+                     final TLRPC.TL_messageMediaPoll messageMediaPoll = (TLRPC.TL_messageMediaPoll) messageMedia;
+ 
+                     if (media.geo != null) {
++                        if (MapLinks.open(profileActivity, media)) return; // telegram-custom
+                         if (!AndroidUtilities.isMapsInstalled(profileActivity)) {
+                             return;
+                         }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/LocationActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/LocationActivity.java
+index e03aae0..a735c7e 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/LocationActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/LocationActivity.java
+@@ -1667,6 +1667,7 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
+             daddrLat = chatLocation.geo_point.lat;
+             daddrLong = chatLocation.geo_point._long;
+         }
++        if (org.telegram.ui.Components.MapLinks.open(this, daddrLat, daddrLong, null)) return; // telegram-custom: the map app you have finds the way
+         String domain;
+         if (BuildVars.isHuaweiStoreApp()) {
+             domain = "mapapp://navigation";
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
+index 9c844fe..03cbefd 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
+@@ -17064,6 +17064,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+ 
+     private void openLocation(boolean inMapsApp) {
+         if (userInfo == null || userInfo.business_location == null) return;
++        // telegram-custom: into whichever map app you have
++        if (userInfo.business_location.geo_point != null
++            ? org.telegram.ui.Components.MapLinks.open(this, userInfo.business_location.geo_point.lat, userInfo.business_location.geo_point._long, userInfo.business_location.address)
++            : org.telegram.ui.Components.MapLinks.openAddress(this, userInfo.business_location.address)) return;
+         if (userInfo.business_location.geo_point != null && !inMapsApp) {
+             LocationActivity fragment = new LocationActivity(3) {
+                 @Override
+-- 
+2.56.1
+

@@ -1,0 +1,107 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: telegram-custom <telegram-custom@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 07:07:08 -0500
+Subject: [PATCH] No birthday banners, no prompts for the contacts
+
+The chat list never suggests setting your birthday or sending gifts on your
+contacts' ones, and neither it nor the Contacts page asks for the contacts
+permission by itself. Settings, Privacy and Security, Sync Contacts is now the
+one place that asks, when you turn it on. Adding a contact by hand is as before.
+---
+ .../org/telegram/ui/ContactsActivity.java     |  2 +-
+ .../java/org/telegram/ui/DialogsActivity.java |  7 ++++---
+ .../telegram/ui/PrivacySettingsActivity.java  | 19 +++++++++++++++++--
+ 3 files changed, 22 insertions(+), 6 deletions(-)
+
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ContactsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ContactsActivity.java
+index c973e29..03cd75b 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/ContactsActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/ContactsActivity.java
+@@ -188,7 +188,7 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
+         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.updateInterfaces);
+         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.encryptedChatCreated);
+         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.closeChats);
+-        checkPermission = UserConfig.getInstance(currentAccount).syncContacts;
++        checkPermission = false; // telegram-custom: opening Contacts asks for nothing; Settings, Privacy, Sync Contacts does
+         if (arguments != null) {
+             onlyUsers = arguments.getBoolean("onlyUsers", false);
+             destroyAfterSelect = arguments.getBoolean("destroyAfterSelect", false);
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java
+index 335d492..7aa9e94 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java
+@@ -6044,7 +6044,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+                 MessagesController.getInstance(currentAccount).removeSuggestion(0, "STARS_SUBSCRIPTION_LOW_BALANCE");
+                 updateDialogsHint();
+             });
+-        } else if (folderId == 0 && communityId == 0 && !getMessagesController().premiumPurchaseBlocked() && BirthdayController.getInstance(currentAccount).contains() && !getMessagesController().dismissedSuggestions.contains("BIRTHDAY_CONTACTS_TODAY")) {
++        } else if (false && folderId == 0 && communityId == 0 && !getMessagesController().premiumPurchaseBlocked() && BirthdayController.getInstance(currentAccount).contains() && !getMessagesController().dismissedSuggestions.contains("BIRTHDAY_CONTACTS_TODAY")) {
+             BirthdayController.BirthdayState state = BirthdayController.getInstance(currentAccount).getState();
+             ArrayList<TLRPC.User> users = state.today;
+             dialogsHintCellVisible = true;
+@@ -6077,6 +6077,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+             });
+             StarsController.getInstance(currentAccount).loadStarGifts();
+         } else if (
++            false && // telegram-custom: no banners about birthdays, yours (this one) or your contacts' (above)
+             folderId == 0 && communityId == 0 &&
+             MessagesController.getInstance(currentAccount).pendingSuggestions.contains("BIRTHDAY_SETUP") &&
+             getMessagesController().getUserFull(getUserConfig().getClientUserId()) != null &&
+@@ -7070,7 +7071,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+             Activity activity = getParentActivity();
+             if (activity != null) {
+                 checkPermission = false;
+-                boolean hasNotContactsPermission = activity.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED;
++                boolean hasNotContactsPermission = false && activity.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED; // telegram-custom: never asks for the contacts by itself
+                 boolean hasNotStoragePermission = (Build.VERSION.SDK_INT <= 28 || BuildVars.NO_SCOPED_STORAGE) && activity.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED;
+                 boolean hasNotNotificationsPermission = Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED;
+                 AndroidUtilities.runOnUIThread(() -> {
+@@ -10540,7 +10541,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+             }
+             permissons.add(Manifest.permission.POST_NOTIFICATIONS);
+         }
+-        if (getUserConfig().syncContacts && askAboutContacts && activity.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
++        if (false && getUserConfig().syncContacts && askAboutContacts && activity.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+             if (alert) {
+                 AlertDialog.Builder builder = AlertsCreator.createContactsPermissionDialog(activity, param -> {
+                     askAboutContacts = param != 0;
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/PrivacySettingsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/PrivacySettingsActivity.java
+index 5fc9f58..25cc799 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/PrivacySettingsActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/PrivacySettingsActivity.java
+@@ -574,7 +574,22 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
+                 archiveChats = !archiveChats;
+                 cell.setChecked(archiveChats);
+             } else if (position == contactsSyncRow) {
+-                newSync = !newSync;
++                newSync = !(newSync && ContactsController.hasContactsPermission()); // telegram-custom: shown on only with the permission; this switch is the one place that asks for it
++                if (newSync && !ContactsController.hasContactsPermission()) {
++                    org.telegram.ui.Components.PermissionRequest.requestPermissions(new String[] {
++                        android.Manifest.permission.READ_CONTACTS, android.Manifest.permission.WRITE_CONTACTS, android.Manifest.permission.GET_ACCOUNTS
++                    }, results -> {
++                        if (ContactsController.hasContactsPermission()) {
++                            currentSync = getUserConfig().syncContacts = newSync;
++                            getUserConfig().saveConfig(false);
++                            getContactsController().forceImportContacts();
++                        } else if (getParentActivity() != null && !getParentActivity().shouldShowRequestPermissionRationale(android.Manifest.permission.READ_CONTACTS)) {
++                            org.telegram.ui.Components.PermissionRequest.showPermissionSettings(android.Manifest.permission.READ_CONTACTS); // refused for good: only Android's own page can undo it
++                        }
++                        if (listAdapter != null) listAdapter.notifyDataSetChanged();
++                    });
++                    return;
++                }
+                 if (view instanceof TextCheckCell) {
+                     ((TextCheckCell) view).setChecked(newSync);
+                 }
+@@ -1295,7 +1310,7 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
+                     if (position == secretWebpageRow) {
+                         textCheckCell.setTextAndCheck(getString("SecretWebPage", R.string.SecretWebPage), getMessagesController().secretWebpagePreview == 1, false);
+                     } else if (position == contactsSyncRow) {
+-                        textCheckCell.setTextAndCheck(getString("SyncContacts", R.string.SyncContacts), newSync, true);
++                        textCheckCell.setTextAndCheck(getString("SyncContacts", R.string.SyncContacts), newSync && ContactsController.hasContactsPermission(), true);
+                     } else if (position == contactsSuggestRow) {
+                         textCheckCell.setTextAndCheck(getString("SuggestContacts", R.string.SuggestContacts), newSuggest, false);
+                     } else if (position == newChatsRow) {
+-- 
+2.56.1
+

@@ -1,0 +1,139 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: telegram-custom <telegram-custom@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 07:08:11 -0500
+Subject: [PATCH] Ordinary emoji take the whole emoji panel without Premium
+
+The eight ordinary categories stood in a small box you had to scroll; without
+Premium they now spread over the whole row. Suggested sets no longer follow
+your emoji, and the emoji search no longer finds sets and emoji that would only
+show up locked. Free sets and the group's set stay, with Premium nothing changes.
+---
+ .../ui/Components/EmojiTabsStrip.java         | 22 +++++++++++++++++++
+ .../org/telegram/ui/Components/EmojiView.java | 22 ++++++++++++++++++-
+ 2 files changed, 43 insertions(+), 1 deletion(-)
+
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/EmojiTabsStrip.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/EmojiTabsStrip.java
+index bdfd0cf..fce9e77 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/EmojiTabsStrip.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/EmojiTabsStrip.java
+@@ -90,6 +90,7 @@ public class EmojiTabsStrip extends ScrollableHorizontalScrollView {
+     private HashMap<View, Rect> removingViews = new HashMap<>();
+ 
+     private int packsIndexStart;
++    private int stripWidth; // telegram-custom
+ 
+     private ValueAnimator selectAnimator;
+     private float selectT = 0f;
+@@ -208,6 +209,7 @@ public class EmojiTabsStrip extends ScrollableHorizontalScrollView {
+ 
+             @Override
+             protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
++                stripWidth = MeasureSpec.getSize(widthMeasureSpec); // telegram-custom
+                 final int AT_MOST = MeasureSpec.makeMeasureSpec(99999999, MeasureSpec.AT_MOST);
+                 int width = getPaddingLeft() + getPaddingRight() - (int) (recentIsShown || recentTab == null ? 0 : recentTab.getAlpha() * AndroidUtilities.dp(30 + 3)) - (int) (giftsIsShown || giftsTab == null ? 0 : giftsTab.getAlpha() * AndroidUtilities.dp(30 + 3));
+                 for (int i = 0; i < getChildCount(); ++i) {
+@@ -1449,6 +1451,11 @@ public class EmojiTabsStrip extends ScrollableHorizontalScrollView {
+                         if (child == settingsTab) {
+                             continue;
+                         }
++                        if (child != null && forceTabsShow) { // telegram-custom: spread over the whole row
++                            final int left = Math.round((r - l) * (i + .5f) / getChildCount()) - child.getMeasuredWidth() / 2;
++                            child.layout(left, cy - child.getMeasuredHeight() / 2, left + child.getMeasuredWidth(), cy + child.getMeasuredHeight() / 2);
++                            continue;
++                        }
+                         if (child != null) {
+                             child.layout(x, cy - child.getMeasuredHeight() / 2, x + child.getMeasuredWidth(), cy + child.getMeasuredHeight() / 2);
+                             x += child.getMeasuredWidth() + AndroidUtilities.dp(2);
+@@ -1458,6 +1465,10 @@ public class EmojiTabsStrip extends ScrollableHorizontalScrollView {
+ 
+                 @Override
+                 protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
++                    if (forceTabsShow) { // telegram-custom
++                        super.onMeasure(MeasureSpec.makeMeasureSpec(maxWidth(), MeasureSpec.EXACTLY), heightMeasureSpec);
++                        return;
++                    }
+                     super.onMeasure(
+                             Math.max(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.makeMeasureSpec(AndroidUtilities.dp((30 + 2) * contentView.getChildCount()), MeasureSpec.EXACTLY)),
+                             heightMeasureSpec
+@@ -1489,6 +1500,17 @@ public class EmojiTabsStrip extends ScrollableHorizontalScrollView {
+         }
+ 
+         public int maxWidth() {
++            if (forceTabsShow) { // telegram-custom: without Premium all the ordinary categories, as wide as the row allows
++                final LinearLayout row = EmojiTabsStrip.this.contentView;
++                int others = 0;
++                for (int i = 0; i < row.getChildCount(); ++i) {
++                    final View child = row.getChildAt(i);
++                    if (child == this || child == recentTab && !recentIsShown || child == giftsTab && !giftsIsShown) continue;
++                    others++;
++                }
++                return Math.max(AndroidUtilities.dp((30 + 2) * contentView.getChildCount()),
++                    stripWidth - row.getPaddingLeft() - row.getPaddingRight() - others * AndroidUtilities.dp(30 + 3));
++            }
+ //            return AndroidUtilities.dp((30 + 2) * (clip() ? Math.min(5.7f, contentView.getChildCount()) : contentView.getChildCount()));
+             return AndroidUtilities.dp((30 + 2) * Math.min(5.7f, contentView.getChildCount()));
+         }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/EmojiView.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/EmojiView.java
+index 8951713..669204b 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/EmojiView.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/EmojiView.java
+@@ -4721,6 +4721,18 @@ public class EmojiView extends FrameLayout implements
+ 
+     private ArrayList<String> lastRecentArray;
+     private int lastRecentCount;
++    // telegram-custom: whether premium emoji would only show up locked here
++    private boolean hideLockedEmoji() {
++        return !UserConfig.getInstance(currentAccount).isPremium() && !allowEmojisForNonPremium && !(delegate != null && delegate.isUserSelf());
++    }
++
++    private static boolean hasLockedEmoji(ArrayList<TLRPC.Document> documents) {
++        for (TLRPC.Document document : documents) {
++            if (!MessageObject.isFreeEmoji(document)) return true;
++        }
++        return false;
++    }
++
+     public ArrayList<String> getRecentEmoji() {
+         if (allowAnimatedEmoji) {
+             return Emoji.recentEmoji;
+@@ -7777,7 +7789,7 @@ public class EmojiView extends FrameLayout implements
+                     }
+                 }
+             }
+-            for (int i = 0; i < featuredEmojiSets.size(); ++i) {
++            for (int i = 0; isPremium && i < featuredEmojiSets.size(); ++i) { // telegram-custom: no suggested sets under your emoji without Premium
+                 TLRPC.StickerSetCovered set = featuredEmojiSets.get(i);
+ //                if (!isPremium && !MessageObject.isPremiumEmojiPack(set) && mediaDataController.isStickerPackInstalled(set.set.id)) {
+ //                    continue;
+@@ -8545,6 +8557,9 @@ public class EmojiView extends FrameLayout implements
+                                             }
+                                             lastSearchAlias = alias;
+                                             resultPre.addAll(param);
++                                            if (hideLockedEmoji()) { // telegram-custom
++                                                resultPre.removeIf(r -> r.emoji != null && r.emoji.startsWith("animated_"));
++                                            }
+ 
+                                             next.run();
+                                         }, null, SharedConfig.suggestAnimatedEmoji || UserConfig.getInstance(currentAccount).isPremium(), false, true, 25);
+@@ -8620,6 +8635,10 @@ public class EmojiView extends FrameLayout implements
+                                     packs.clear();
+ 
+                                     final LongSparseIntArray f = new LongSparseIntArray();
++                                    if (hideLockedEmoji()) { // telegram-custom: only the sets that can be sent
++                                        packsResult.removeIf(p -> hasLockedEmoji(p.documents));
++                                        packsResult2.removeIf(p -> hasLockedEmoji(p.documents));
++                                    }
+                                     for (EmojiPackInfo i : packsResult) {
+                                         if (f.indexOfKey(i.set.id) < 0) {
+                                             f.append(i.set.id, 1);
+@@ -8667,6 +8686,7 @@ public class EmojiView extends FrameLayout implements
+                 }
+                 AnimatedEmojiDrawable.getDocumentFetcher(currentAccount).putDocuments(emojis);
+                 for (TLRPC.Document emoji : emojis) {
++                    if (hideLockedEmoji() && !MessageObject.isFreeEmoji(emoji)) continue; // telegram-custom
+                     MediaDataController.KeywordResult keywordResult = new MediaDataController.KeywordResult();
+                     keywordResult.emoji = "animated_" + emoji.id;
+                     keywordResult.keyword = null;
+-- 
+2.56.1
+

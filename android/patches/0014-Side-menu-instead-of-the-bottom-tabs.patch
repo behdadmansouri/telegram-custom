@@ -1,0 +1,636 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: telegram-custom <telegram-custom@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 07:06:25 -0500
+Subject: [PATCH] Side menu instead of the bottom tabs
+
+The chat list gets its menu button back, top left; it (or a swipe to the right
+on the first folder) opens a side menu with the accounts, New Group, Contacts,
+Calls, Saved Messages, News and Money where Telegram offers them and their
+switches are on, and Settings. Tapping your name there opens the page the
+Profile tab had. The tab bar and the space kept for it are gone, and the pages
+are no longer captured for its glass. News keeps its page beside Chats. The
+Money entry in the three-dots menu now follows its switch too.
+---
+ .../java/org/telegram/ui/DialogsActivity.java |  23 +-
+ .../main/java/org/telegram/ui/MainDrawer.java | 353 ++++++++++++++++++
+ .../org/telegram/ui/MainTabsActivity.java     |  50 ++-
+ .../ui/MainTabsActivityController.java        |   1 +
+ .../java/org/telegram/ui/TopicsFragment.java  |   4 +-
+ 5 files changed, 415 insertions(+), 16 deletions(-)
+ create mode 100644 TMessagesProj/src/main/java/org/telegram/ui/MainDrawer.java
+
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java
+index 904151e..c91293e 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java
+@@ -1115,7 +1115,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+                     blurredView.draw(canvas);
+                 }
+             }
+-            if (!hasMainTabs && communityId == 0) {
++            if (communityId == 0) { // telegram-custom: also over the main list, its tab bar is hidden
+                 AndroidUtilities.drawNavigationBarProtection(canvas, this, getThemedColor(Theme.key_windowBackgroundWhite), navigationBarHeight);
+             }
+             wasDrawn = true;
+@@ -2886,8 +2886,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+         }
+ 
+         BirthdayController.getInstance(currentAccount).check();
+-        additionNavigationBarHeight = hasMainTabs ? dp(MAIN_TABS_HEIGHT_WITH_MARGINS) : 0;
+-        additionFloatingButtonOffset = hasMainTabs ? dp(DialogsActivity.MAIN_TABS_HEIGHT + DialogsActivity.MAIN_TABS_MARGIN) : 0;
++        additionNavigationBarHeight = 0; // telegram-custom: no tab bar
++        additionFloatingButtonOffset = 0; // telegram-custom: no tab bar
+ 
+         return true;
+     }
+@@ -3425,6 +3425,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+         } else {
+             if (searchString != null || folderId != 0 || communityId != 0) {
+                 actionBar.setBackButtonDrawable(backDrawable = new BackDrawable(false));
++            } else if (hasMainTabs) { // telegram-custom: the side menu
++                actionBar.setBackButtonDrawable(new MenuDrawable());
++                actionBar.setBackButtonContentDescription(getString(R.string.AccDescrOpenMenu));
+             }
+             if (folderId != 0) {
+                 actionBar.setTitle(getString(R.string.ArchivedChats));
+@@ -3842,6 +3845,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+                         }
+                     } else if (onlySelect || folderId != 0 || communityId != 0) {
+                         finishFragment();
++                    } else if (mainTabsActivityController != null) { // telegram-custom
++                        mainTabsActivityController.openDrawer();
+                     }
+                 } else if (id == 1) {
+                     if (getParentActivity() == null) {
+@@ -5264,7 +5269,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+             }
+         };
+         dialogStoriesCell.setActionBar(actionBar);
+-        dialogStoriesCell.setMenuItemsOffset(isArchive() ? dp(68) : dpf2(16.66f));
++        dialogStoriesCell.setMenuItemsOffset(isArchive() ? dp(68) : hasMainTabs ? dp(49) : dpf2(16.66f)); // telegram-custom: right of the menu button; from 50 on the title becomes "N Stories"
+         dialogStoriesCell.allowGlobalUpdates = false;
+         dialogStoriesCell.setVisibility(View.GONE);
+         animateToHasStories = false;
+@@ -10185,7 +10190,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+         } else {
+             if (searchIsShowed) {
+                 createActionMode(ACTION_MODE_SEARCH_DIALOGS_TAG);
+-                if (actionBar.getBackButton() != null && actionBar.getBackButton().getDrawable() instanceof MenuDrawable) {
++                if (!hasMainTabs && actionBar.getBackButton() != null && actionBar.getBackButton().getDrawable() instanceof MenuDrawable) { // telegram-custom: the menu button is hidden meanwhile
+                     actionBar.setBackButtonDrawable(new BackDrawable(false));
+                 }
+             } else {
+@@ -13662,7 +13667,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+             ApplicationLoader.applicationLoaderInstance.addItemOptions(io);
+         }
+         if (getMessagesController().config.walletAvailable.get()) {
+-            io.add(R.drawable.ic_gram, LocaleController.getString(R.string.WalletAttachMoney), () -> {
++            if (org.telegram.messenger.CustomSettings.isWalletShown()) io.add( // telegram-custom: Money has a switch
++                R.drawable.ic_gram, LocaleController.getString(R.string.WalletAttachMoney), () -> {
+                 presentFragment(new WalletActivity());
+             });
+         } else {
+@@ -14022,7 +14028,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+         final float factor1 = 1f - animatorSearchVisible.getFloatValue();
+         final float factor2 = 1f - getRightSlidingProgress();
+         final float factor3 = 1f - animatorDoneButtonVisible.getFloatValue();
+-        final float factor = Math.max(progressToActionMode, factor1 * factor2 * factor3);
++        final float factor = hasMainTabs ? (1f - progressToActionMode) * factor1 * factor2 * factor3 // telegram-custom: the action mode has its own close button
++            : Math.max(progressToActionMode, factor1 * factor2 * factor3);
+         FragmentFloatingButton.setAnimatedVisibility(actionBar.getBackButton(), factor);
+     }
+ 
+@@ -14127,7 +14134,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
+             iBlur3PositionActionBar.set(0, -additionalList, fragmentView.getMeasuredWidth(), lerp(actionBarHeight, actionBarHeightSearch, animatorSearchVisible.getFloatValue()) + additionalList );
+ 
+             boolean hasBottomBlur = false;
+-            if (hasMainTabs) {
++            if (false && hasMainTabs) { // telegram-custom: no tab bar to blur behind
+                 iBlur3PositionMainTabs.set(0, mainTabTop, fragmentView.getMeasuredWidth(), mainTabBottom);
+                 iBlur3PositionMainTabs.inset(0, LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0 : -dp(48));
+ 
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/MainDrawer.java b/TMessagesProj/src/main/java/org/telegram/ui/MainDrawer.java
+new file mode 100644
+index 0000000..dfad158
+--- /dev/null
++++ b/TMessagesProj/src/main/java/org/telegram/ui/MainDrawer.java
+@@ -0,0 +1,353 @@
++package org.telegram.ui;
++
++import static org.telegram.messenger.AndroidUtilities.dp;
++import static org.telegram.messenger.AndroidUtilities.lerp;
++import static org.telegram.messenger.LocaleController.getString;
++
++import android.animation.Animator;
++import android.animation.AnimatorListenerAdapter;
++import android.animation.ValueAnimator;
++import android.annotation.SuppressLint;
++import android.content.Context;
++import android.graphics.Canvas;
++import android.os.Bundle;
++import android.text.TextUtils;
++import android.util.TypedValue;
++import android.view.Gravity;
++import android.view.MotionEvent;
++import android.view.VelocityTracker;
++import android.view.View;
++import android.view.ViewConfiguration;
++import android.view.ViewGroup;
++import android.widget.FrameLayout;
++import android.widget.LinearLayout;
++import android.widget.ScrollView;
++import android.widget.TextView;
++
++import org.telegram.PhoneFormat.PhoneFormat;
++import org.telegram.messenger.AndroidUtilities;
++import org.telegram.messenger.CustomSettings;
++import org.telegram.messenger.LocaleController;
++import org.telegram.messenger.MessagesController;
++import org.telegram.messenger.MessagesStorage;
++import org.telegram.messenger.R;
++import org.telegram.messenger.UserConfig;
++import org.telegram.messenger.UserObject;
++import org.telegram.tgnet.TLRPC;
++import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
++import org.telegram.ui.ActionBar.Theme;
++import org.telegram.ui.Components.AvatarDrawable;
++import org.telegram.ui.Components.BackupImageView;
++import org.telegram.ui.Components.CubicBezierInterpolator;
++import org.telegram.ui.Components.LayoutHelper;
++import org.telegram.ui.Wallet.WalletActivity;
++
++import java.util.ArrayList;
++import java.util.Collections;
++
++// telegram-custom: the side menu upstream replaced with the bottom tabs. It
++// lies over the chat list (MainTabsActivity) and opens from the menu button or
++// with a swipe to the right on the first folder. The rows are made anew on
++// every opening, so nothing here has to follow account or theme changes.
++@SuppressLint("ViewConstructor")
++public class MainDrawer extends FrameLayout {
++
++    private final MainTabsActivity tabs;
++    private final ScrollView panel;
++    private final LinearLayout list;
++    private final int touchSlop;
++
++    private float progress; // 0 closed, 1 open
++    private boolean open;
++    private ValueAnimator animator;
++
++    private boolean maybeDrag, dragging;
++    private float startX, startY, startProgress;
++    private VelocityTracker velocityTracker;
++
++    public MainDrawer(Context context, MainTabsActivity tabs) {
++        super(context);
++        this.tabs = tabs;
++        touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
++        setWillNotDraw(false);
++
++        list = new LinearLayout(context);
++        list.setOrientation(LinearLayout.VERTICAL);
++        panel = new ScrollView(context);
++        panel.setVerticalScrollBarEnabled(false);
++        panel.setClipToPadding(false);
++        panel.setClickable(true);
++        panel.addView(list, new ScrollView.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
++        addView(panel, new LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.LEFT));
++        setVisibility(GONE);
++    }
++
++    public void setInsets(int left, int top, int bottom) {
++        panel.setPadding(left, top, 0, bottom);
++    }
++
++    public boolean isOpen() {
++        return open;
++    }
++
++    public void open() {
++        if (getVisibility() != VISIBLE) {
++            fill();
++        }
++        animateTo(true);
++    }
++
++    public void close(boolean animated) {
++        if (animated) {
++            animateTo(false);
++        } else {
++            open = false;
++            if (animator != null) animator.cancel();
++            setProgress(0);
++        }
++    }
++
++    private void animateTo(boolean toOpen) {
++        open = toOpen;
++        if (animator != null) animator.cancel();
++        if (toOpen) setVisibility(VISIBLE);
++        animator = ValueAnimator.ofFloat(progress, toOpen ? 1f : 0f);
++        animator.addUpdateListener(a -> setProgress((float) a.getAnimatedValue()));
++        animator.addListener(new AnimatorListenerAdapter() {
++            @Override
++            public void onAnimationEnd(Animator animation) {
++                if (animator == animation) animator = null;
++            }
++        });
++        animator.setDuration(250);
++        animator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
++        animator.start();
++    }
++
++    private void setProgress(float value) {
++        progress = value;
++        updatePanelPosition();
++        setVisibility(progress > 0 || open || dragging ? VISIBLE : GONE);
++        invalidate();
++    }
++
++    private int panelWidth() {
++        return panel.getMeasuredWidth() > 0 ? panel.getMeasuredWidth() : dp(300);
++    }
++
++    private void updatePanelPosition() {
++        panel.setTranslationX(lerp(-panelWidth(), 0, progress));
++    }
++
++    @Override
++    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
++        panel.getLayoutParams().width = Math.min(dp(320), MeasureSpec.getSize(widthMeasureSpec) - dp(56));
++        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
++    }
++
++    @Override
++    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
++        super.onLayout(changed, left, top, right, bottom);
++        updatePanelPosition();
++    }
++
++    @Override
++    protected void onDraw(Canvas canvas) {
++        canvas.drawColor(((int) (0x66 * progress)) << 24);
++    }
++
++    /* Touches: MainTabsActivity's content view passes every one here before its pages see it. */
++
++    /** Whether something under the point (the stories row, scrolled) still has its own way to go on this swipe. */
++    public static boolean scrollsBackAt(View view, float x, float y) {
++        if (!(view instanceof ViewGroup)) return false;
++        final ViewGroup group = (ViewGroup) view;
++        for (int i = group.getChildCount() - 1; i >= 0; i--) {
++            final View child = group.getChildAt(i);
++            final float cx = x - child.getX(), cy = y - child.getY();
++            if (child.getVisibility() != VISIBLE || cx < 0 || cy < 0 || cx > child.getWidth() || cy > child.getHeight()) continue;
++            if (child.canScrollHorizontally(-1) || scrollsBackAt(child, cx, cy)) return true;
++        }
++        return false;
++    }
++
++    /** True once a drag of the panel has begun: the caller then sends the rest to {@link #dragTouch}. */
++    public boolean interceptTouch(MotionEvent ev, boolean canOpen) {
++        switch (ev.getActionMasked()) {
++            case MotionEvent.ACTION_DOWN:
++                dragging = false;
++                maybeDrag = open || canOpen;
++                startX = ev.getX();
++                startY = ev.getY();
++                break;
++            case MotionEvent.ACTION_POINTER_DOWN:
++                maybeDrag = false;
++                break;
++            case MotionEvent.ACTION_MOVE:
++                if (!maybeDrag || dragging) break;
++                final float dx = ev.getX() - startX, dy = Math.abs(ev.getY() - startY);
++                if (dy > touchSlop && dy > Math.abs(dx)) {
++                    maybeDrag = false;
++                } else if ((open ? -dx : dx) > touchSlop && Math.abs(dx) > dy * 1.5f) {
++                    if (getVisibility() != VISIBLE) fill();
++                    if (animator != null) animator.cancel();
++                    dragging = true;
++                    startX = ev.getX();
++                    startProgress = progress;
++                    velocityTracker = VelocityTracker.obtain();
++                    setProgress(progress);
++                }
++                break;
++            case MotionEvent.ACTION_UP:
++            case MotionEvent.ACTION_CANCEL:
++                maybeDrag = false;
++                break;
++        }
++        return dragging;
++    }
++
++    public boolean dragTouch(MotionEvent ev) {
++        if (!dragging) return false;
++        velocityTracker.addMovement(ev);
++        final int action = ev.getActionMasked();
++        if (action == MotionEvent.ACTION_MOVE) {
++            setProgress(Math.max(0, Math.min(1, startProgress + (ev.getX() - startX) / panelWidth())));
++        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
++            velocityTracker.computeCurrentVelocity(1000);
++            final float velocity = velocityTracker.getXVelocity();
++            velocityTracker.recycle();
++            velocityTracker = null;
++            dragging = false;
++            animateTo(Math.abs(velocity) > dp(300) ? velocity > 0 : progress > 0.5f);
++        }
++        return true;
++    }
++
++    @SuppressLint("ClickableViewAccessibility")
++    @Override
++    public boolean onTouchEvent(MotionEvent event) { // the dimmed part, right of the panel
++        if (event.getActionMasked() == MotionEvent.ACTION_UP && open && event.getX() > panelWidth()) {
++            close(true);
++        }
++        return true;
++    }
++
++    /* Contents */
++
++    private void fill() {
++        final Context context = getContext();
++        final int account = tabs.getCurrentAccount();
++        final Theme.ResourcesProvider resources = tabs.getResourceProvider();
++        final TLRPC.User self = UserConfig.getInstance(account).getCurrentUser();
++
++        panel.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite, resources));
++        panel.scrollTo(0, 0);
++        list.removeAllViews();
++
++        final LinearLayout header = new LinearLayout(context);
++        header.setOrientation(LinearLayout.VERTICAL);
++        header.setPadding(dp(18), dp(16), dp(18), dp(12));
++        header.setBackground(Theme.getSelectorDrawable(false));
++        final AvatarDrawable avatarDrawable = new AvatarDrawable();
++        avatarDrawable.setInfo(self);
++        final BackupImageView avatar = new BackupImageView(context);
++        avatar.setRoundRadius(dp(28));
++        avatar.getImageReceiver().setCurrentAccount(account);
++        avatar.setForUserOrChat(self, avatarDrawable);
++        header.addView(avatar, LayoutHelper.createLinear(56, 56));
++        final TextView name = text(UserObject.getUserName(self), 16, Theme.key_windowBackgroundWhiteBlackText, resources);
++        name.setTypeface(AndroidUtilities.bold());
++        header.addView(name, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 10, 0, 0));
++        if (self != null && !TextUtils.isEmpty(self.phone)) {
++            header.addView(text(PhoneFormat.getInstance().format("+" + self.phone), 13, Theme.key_windowBackgroundWhiteGrayText, resources),
++                LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 2, 0, 0));
++        }
++        header.setOnClickListener(v -> go(() -> { // the page the Profile tab had
++            final Bundle args = new Bundle();
++            args.putLong("user_id", UserConfig.getInstance(account).getClientUserId());
++            args.putBoolean("my_profile", true);
++            tabs.presentFragment(new ProfileActivity(args));
++        }));
++        list.addView(header, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
++        divider(resources);
++
++        final ArrayList<Integer> accounts = new ArrayList<>();
++        int freeSlot = -1;
++        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
++            if (UserConfig.getInstance(a).isClientActivated()) {
++                accounts.add(a);
++            } else {
++                freeSlot = a;
++            }
++        }
++        Collections.sort(accounts, (a, b) -> Integer.compare(UserConfig.getInstance(a).loginTime, UserConfig.getInstance(b).loginTime));
++        if (accounts.size() > 1) {
++            for (final int a : accounts) {
++                final LinearLayout row = tabs.accountView(a, a == account);
++                final int unread = a == account ? 0 : MessagesStorage.getInstance(a).getMainUnreadCount();
++                if (unread > 0) {
++                    final TextView counter = text(LocaleController.formatNumber(unread, ','), 14, Theme.key_windowBackgroundWhiteBlueText, resources);
++                    counter.setTypeface(AndroidUtilities.bold());
++                    row.addView(counter, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL, 0, 0, 18, 0));
++                }
++                row.setOnClickListener(v -> {
++                    if (a == account) {
++                        close(true);
++                    } else if (LaunchActivity.instance != null) {
++                        close(false);
++                        LaunchActivity.instance.switchToAccount(a, true);
++                    }
++                });
++                list.addView(row, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48));
++            }
++        }
++        if (freeSlot >= 0) {
++            final int slot = freeSlot;
++            row(R.drawable.msg_addbot, getString(R.string.AddAccount), () -> tabs.presentFragment(new LoginActivity(slot)));
++        }
++        divider(resources);
++
++        final MessagesController controller = MessagesController.getInstance(account);
++        row(R.drawable.outline_groups_24, getString(R.string.NewGroup), () -> tabs.presentFragment(new GroupCreateActivity(new Bundle())));
++        row(R.drawable.msg_contacts, getString(R.string.Contacts), () -> tabs.presentFragment(new ContactsActivity(null)));
++        row(R.drawable.msg_calls, getString(R.string.Calls), () -> tabs.presentFragment(new CallLogActivity()));
++        row(R.drawable.outline_saved_24, getString(R.string.SavedMessages), () -> tabs.presentFragment(ChatActivity.of(UserConfig.getInstance(account).getClientUserId())));
++        if (controller.newsFeedAllowed()) {
++            row(R.drawable.tabs_news_24, getString(R.string.NewsTitle), tabs::openNews);
++        }
++        if (CustomSettings.isWalletShown() && controller.config.walletAvailable.get()) {
++            row(R.drawable.ic_gram, getString(R.string.WalletAttachMoney), () -> tabs.presentFragment(new WalletActivity()));
++        }
++        row(R.drawable.msg_settings_old, getString(R.string.Settings), () -> tabs.presentFragment(new SettingsActivity()));
++    }
++
++    private void go(Runnable action) {
++        close(true);
++        action.run();
++    }
++
++    private void row(int icon, CharSequence title, Runnable action) {
++        final ActionBarMenuSubItem item = new ActionBarMenuSubItem(getContext(), false, false, tabs.getResourceProvider());
++        item.setTextAndIcon(title, icon);
++        item.setOnClickListener(v -> go(action));
++        list.addView(item, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
++    }
++
++    private void divider(Theme.ResourcesProvider resources) {
++        final View view = new View(getContext());
++        view.setBackgroundColor(Theme.getColor(Theme.key_divider, resources));
++        final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1);
++        params.topMargin = params.bottomMargin = dp(6);
++        list.addView(view, params);
++    }
++
++    private TextView text(CharSequence value, int size, int colorKey, Theme.ResourcesProvider resources) {
++        final TextView view = new TextView(getContext());
++        view.setText(value);
++        view.setTextSize(TypedValue.COMPLEX_UNIT_DIP, size);
++        view.setTextColor(Theme.getColor(colorKey, resources));
++        view.setSingleLine(true);
++        view.setEllipsize(TextUtils.TruncateAt.END);
++        return view;
++    }
++}
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivity.java
+index ff1bbd6..39d7e6a 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivity.java
+@@ -173,7 +173,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+         Bulletin.Delegate delegate = new Bulletin.Delegate() {
+             @Override
+             public int getBottomOffset(int tag) {
+-                return navigationBarHeight + dp(DialogsActivity.MAIN_TABS_HEIGHT + DialogsActivity.MAIN_TABS_MARGIN);
++                return navigationBarHeight; // telegram-custom: no tab bar under the bulletins
+             }
+         };
+ 
+@@ -277,6 +277,19 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+                 blur3_invalidateBlur();
+                 blur3_updateFadeColors();
+             }
++
++            // telegram-custom: a swipe to the right on the first folder opens the side menu
++            @Override
++            public boolean onInterceptTouchEvent(MotionEvent ev) {
++                final boolean canOpen = ev.getActionMasked() == MotionEvent.ACTION_DOWN && viewPager.getCurrentPosition() == positionChats()
++                    && canScrollInternal(ev, false) && !MainDrawer.scrollsBackAt(dialogsActivity.getFragmentView(), ev.getX(), ev.getY());
++                return drawer != null && drawer.interceptTouch(ev, canOpen) || super.onInterceptTouchEvent(ev);
++            }
++
++            @Override
++            public boolean onTouchEvent(MotionEvent ev) {
++                return drawer != null && drawer.dragTouch(ev) || super.onTouchEvent(ev);
++            }
+         };
+     }
+ 
+@@ -332,8 +345,6 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+         checkUnreadCount(true);
+         checkOptionalTabs();
+         checkReplacedFragments(false);
+-
+-        showAccountChangeHint();
+     }
+ 
+     private void checkContactsTabBadge() {
+@@ -463,9 +474,24 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+ 
+         updateLayout();
+         checkUnreadCount(false);
++
++        // telegram-custom: the side menu instead of the tab bar
++        tabsViewWrapper.setVisibility(View.GONE);
++        drawer = new MainDrawer(context, this);
++        contentView.addView(drawer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+         return contentView;
+     }
+ 
++    private MainDrawer drawer; // telegram-custom
++
++    /** telegram-custom: News keeps its page beside Chats, the back button returns to Chats. */
++    void openNews() {
++        if (newsTabShown && viewPager != null) {
++            selectTab(positionNewsOrContacts(), true);
++            viewPager.scrollToPosition(positionNewsOrContacts());
++        }
++    }
++
+     private void checkUnreadCount(boolean animated) {
+         if (tabsView == null) {
+             return;
+@@ -857,6 +883,10 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+ 
+     @Override
+     public boolean onBackPressed(boolean invoked) {
++        if (drawer != null && drawer.isOpen()) { // telegram-custom
++            if (invoked) drawer.close(true);
++            return false;
++        }
+         final boolean result = super.onBackPressed(invoked);
+         if (result) {
+             final int startPosition = getStartPosition();
+@@ -976,12 +1006,12 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+ 
+     @Override
+     protected boolean canScrollForward(MotionEvent ev) {
+-        return canScrollInternal(ev, true);
++        return viewPager.getCurrentPosition() < positionChats() && canScrollInternal(ev, true); // telegram-custom: only News -> Chats
+     }
+ 
+     @Override
+     protected boolean canScrollBackward(MotionEvent ev) {
+-        return canScrollInternal(ev, false);
++        return false; // telegram-custom: this swipe is the side menu's
+     }
+ 
+     private boolean canScrollInternal(MotionEvent ev, boolean forward) {
+@@ -1039,6 +1069,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+         }
+ 
+         tabsViewWrapper.setPadding(systemInsets.left, 0, systemInsets.right, navigationBarHeight);
++        drawer.setInsets(systemInsets.left, systemInsets.top, navigationBarHeight); // telegram-custom
+ 
+         final WindowInsetsCompat consumed = isUpdateLayoutVisible ?
+             insets.inset(0, 0, 0, navigationBarHeight) : insets;
+@@ -1238,7 +1269,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+         final float isProfile = 1f - MathUtils.clamp(Math.abs(POSITION_PROFILE - animatedPosition), 0, 1);
+         final float hide = 1f - AndroidUtilities.getNavigationBarThirdButtonsFactor(0, 1f, navigationBarHeight);
+         float alpha = (1f - isProfile * hide) * animatorTabsVisible.getFloatValue();
+-        if (tabletLayout) {
++        if (tabletLayout || true) { // telegram-custom: nothing to fade behind, the tab bar is hidden
+             alpha = 0.0f;
+         }
+ 
+@@ -1279,6 +1310,11 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+         public void setTabsVisible(boolean visible) {
+             animatorTabsVisible.setValue(visible, true);
+         }
++
++        @Override
++        public void openDrawer() { // telegram-custom
++            if (drawer != null) drawer.open();
++        }
+     }
+ 
+ 
+@@ -1385,6 +1421,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+ 
+     /** The tabs go to the capture of the page under them: the full width, the place of the shown tabs whatever they do. */
+     private void blur3_updateFragmentsGlass() {
++        if (true) return; // telegram-custom: the tab bar is hidden, don't capture the pages for its glass
+         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || iBlur3SourceTabGlass == null || contentView == null) {
+             return;
+         }
+@@ -1409,6 +1446,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+     }
+ 
+     private void blur3_invalidateBlur() {
++        if (true) return; // telegram-custom: as above
+         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || iBlur3SourceTabGlass == null || fragmentView == null) {
+             return;
+         }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivityController.java b/TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivityController.java
+index 8663075..f15b54d 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivityController.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivityController.java
+@@ -2,4 +2,5 @@ package org.telegram.ui;
+ 
+ public interface MainTabsActivityController {
+     void setTabsVisible(boolean visible);
++    void openDrawer(); // telegram-custom
+ }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/TopicsFragment.java b/TMessagesProj/src/main/java/org/telegram/ui/TopicsFragment.java
+index 2ab3987..acfb976 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/TopicsFragment.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/TopicsFragment.java
+@@ -402,8 +402,8 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
+ 
+     @Override
+     public View createView(Context context) {
+-        additionNavigationBarHeight = parentDialogsActivity != null && parentDialogsActivity.hasMainTabs ? dp(DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS) : 0;
+-        additionFloatingButtonOffset = parentDialogsActivity != null && parentDialogsActivity.hasMainTabs ? dp(DialogsActivity.MAIN_TABS_HEIGHT + DialogsActivity.MAIN_TABS_MARGIN) : 0;
++        additionNavigationBarHeight = 0; // telegram-custom: no tab bar
++        additionFloatingButtonOffset = 0; // telegram-custom: no tab bar
+ 
+         fragmentView = contentView = new SizeNotifierFrameLayout(context) {
+             {
+-- 
+2.56.1
+

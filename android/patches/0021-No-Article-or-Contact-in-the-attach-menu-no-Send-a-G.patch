@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: telegram-custom <telegram-custom@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 07:13:37 -0500
+Subject: [PATCH] No Article or Contact in the attach menu, no Send a Gift on
+ people
+
+Channels keep their gift entry. A contact can still be shared from its profile.
+---
+ .../main/java/org/telegram/ui/Components/ChatAttachAlert.java | 4 ++--
+ .../src/main/java/org/telegram/ui/ProfileActivity.java        | 3 ++-
+ 2 files changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlert.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlert.java
+index f16f7f6..3df6744 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlert.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatAttachAlert.java
+@@ -8680,14 +8680,14 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
+                 if (plainTextEnabled) {
+                     locationButton = buttonsCount++;
+                 }
+-                if (plainTextEnabled && MessagesController.getInstance(currentAccount).richEditorAvailable()) {
++                if (false && plainTextEnabled && MessagesController.getInstance(currentAccount).richEditorAvailable()) { // telegram-custom: no Article
+                     richButton = buttonsCount++;
+                 }
+ 
+                 if (pollsEnabled) {
+                     pollButton = buttonsCount++;
+                 }
+-                if (plainTextEnabled) {
++                if (false && plainTextEnabled) { // telegram-custom: no Contact
+                     contactButton = buttonsCount++;
+                 }
+                 musicButton = buttonsCount++;
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
+index 03cbefd..d642e4a 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
+@@ -13099,7 +13099,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+                     otherItem.addSubItem(delete_contact, R.drawable.msg_delete, LocaleController.getString(R.string.DeleteContact));
+                 }
+                 if (!UserObject.isDeleted(user) && !isBot && currentEncryptedChat == null && !userBlocked && userId != 333000 && userId != 777000 && userId != 42777) {
+-                    if (!BuildVars.IS_BILLING_UNAVAILABLE && !user.self && !user.bot && !MessagesController.isSupportUser(user) && !getMessagesController().premiumPurchaseBlocked()) {
++                    // telegram-custom: no "Send a Gift" on people
++                    if (false && !BuildVars.IS_BILLING_UNAVAILABLE && !user.self && !user.bot && !MessagesController.isSupportUser(user) && !getMessagesController().premiumPurchaseBlocked()) {
+                         StarsController.getInstance(currentAccount).loadStarGifts();
+                         otherItem.addSubItem(gift_premium, R.drawable.msg_gift_premium, LocaleController.getString(R.string.ProfileSendAGift));
+                         giftAction = true;
+-- 
+2.56.1
+
