@@ -6,15 +6,15 @@
   1) the purple icon; right-click a folder tab → Hide unread counter.
   2) ☰ footer reads "Version 7.5.2 · b<run> – About"; the number matches the release tag's `-b<run>`.
   3) A bot's widget shows "Click to run", and scrolling or long-pressing over it still works.
-  4) No Money entry in ☰, and no AI button in the message field with 3+ lines typed.
+  4) Settings → Premium & extras: turn Money and News off, both leave ☰ at once. No AI button in the message field with 3+ lines typed.
 - [ ] 🧍 **Phone: install Obtainium, add this repo, then look at TG Custom for 5 minutes** `S`: steps in [USAGE.md](USAGE.md) → android. Use 13.4.6 build 23 or newer (published 2026-12-23). Look for:
   1) It installs next to the official app as TG Custom, purple icon.
-  2) No ads; Settings → Ghost mode row; long-press a folder tab → Hide unread counter; locked emoji gone from the picker.
+  2) No ads; no Ghost mode row in Settings; long-press a folder tab → Hide unread counter; locked emoji gone from the picker.
   3) Settings footer ends "· TG Custom b<run>"; the number matches the release tag's `-b<run>`.
   4) Attach → album name at top → long-press e.g. Documents; it reads "· hidden" and its photos leave All media.
   5) Long-press send → Send and move to trash; after the upload one Android dialog asks to trash the originals.
   6) A bot's widget shows "Tap to run the widget", and scrolling or long-pressing over it still works.
-  7) No Wallet entry in Settings, and no AI button in the message field with 3+ lines typed.
+  7) Settings → Premium & extras: turn Money and News off, both disappear. No AI button in the message field with 3+ lines typed.
 - [ ] 🤖 **Delete `~/.local/share/TelegramCustom.bak-7.2.5-20261223`** `S`: the profile from before 7.5.2 (784 MB); after a week of 7.5.2 working
 - [ ] 🤖 **Trust model on Android: check its first build** `S`: ported to 13.4.6 on `feat/trust-android-13.4.6`; if [run 51334553543](https://github.com/behdadmansouri/telegram-custom/actions/runs/51334553543) is red, fix what the compiler names in patch 0013
 - [ ] 🧍 **Trust model on Android: try the branch APK, then say merge** `S`: the artifact of that run installs over TG Custom; try the 13 steps in [docs/trust.md](docs/trust.md) → 4.3. Merging releases it to everyone

@@ -15,3 +15,5 @@
 - 2026-12-23: the to-do list for you went from 16 items to 6: one look at the laptop, one at the phone. Closed: the two stale `TG_*` channel secrets are already gone from the repo; the signing key backup is tracked with the other backups.
 - 2026-12-23: Android 13.4.6 (build 23) and desktop 7.5.2 (build 20) released with the cuts; build 20 installed on the laptop.
 - 2026-12-23: desktop: opening an untrusted chat with a video no longer crashes Telegram; ghost mode removed (Telegram's rules forbid it). The channel post now says whether the bot or the channel id is wrong.
+- 2026-12-23: Android: ghost mode removed; Premium, Stars, Business and gifts moved to Settings → Premium & extras, with switches for Money and News (shown by default).
+- 2026-12-23: desktop: Premium, Stars, Gram, Business and gifts moved to Settings → Premium & extras; Money and News are back, each with a switch to hide it.

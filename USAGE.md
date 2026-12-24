@@ -18,6 +18,7 @@
 6. Broken build? `desktop/install.sh --rollback` swaps the previous one back.
 7. **Folder counter:** right-click a folder tab → Hide/Show unread counter.
 8. **Media trust:** chat ⋮ menu → the trust line (state first, then the action, e.g. "Untrusted · Trust this chat"). Numbers and switches: Settings → Advanced → Automatic media download → Media trust.
+9. **Hide Money or News:** Settings → Premium & extras → Show in the app. Both are shown unless you switch them off.
 
 ## 🪟 windows
 1. **Install:** Releases page → newest "Windows" release → `…-windows-x64-setup.exe`. Per user, no
@@ -54,6 +55,8 @@
 6. **Send and move to trash:** pick photos → long-press send → **Send and move to trash**. After
    everything has uploaded, Android asks once to move the originals to its trash. Nothing is touched
    if any send fails. Android 11+.
+7. **Hide Money or News:** Settings → **Premium & extras** → "Show in the app". Both are on by default and
+   change at once. Telegram Premium, Stars, Business and Send a Gift are on the same page.
 
 ## 🔁 updating from upstream
 Automatic: the **upstream** workflow runs daily (Actions → upstream → Run workflow to run it now). A
