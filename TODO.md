@@ -1,7 +1,7 @@
 # TODO: Telegram Custom 📨
 
 ## ⚡ Next up
-- [ ] 🧍 **Channel posts: make the bot an admin of the channel and set the channel link** `S`: tested 2026-12-23, the bot token works but the bot cannot see the channel; steps in [USAGE.md](USAGE.md) → announcements
+- [ ] 🧍 **Channel posts: add the bot to the private channel as an admin with "Post messages"** `S`: the channel id is set (2026-12-24), the bot still gets "chat not found"; then run the announce workflow for each platform
 - [ ] 🧍 **Laptop: turn on the daily update, then look at Telegram Custom for 2 minutes** `S`: run `desktop/auto-update.sh --enable` once (my attempt was blocked as unapproved persistence). It already starts from its own app-menu entry (7.5.2 build 20 installed 2026-12-23; quit and reopen Telegram once to switch to it). Look for:
   1) the purple icon; right-click a folder tab → Hide unread counter.
   2) ☰ footer reads "Version 7.5.2 · b<run> – About"; the number matches the release tag's `-b<run>`.
@@ -15,7 +15,7 @@
   5) Long-press send → Send and move to trash; after the upload one Android dialog asks to trash the originals.
   6) A bot's widget shows "Tap to run the widget", and scrolling or long-pressing over it still works.
   7) Settings → Premium & extras: turn Money and News off, both disappear. No AI button in the message field with 3+ lines typed.
-- [ ] 🧍 **Phone: try the new Android layout, then say merge** `M`: the APK of the newest green run on `feat/android-ui` installs over TG Custom. Look for:
+- [ ] 🧍 **Phone: try the new Android layout** `M`: the newest Android release (after build 26). Look for:
   1) ☰ at the top left and a swipe from the left edge open the side menu; no bottom bar; every row opens; Back closes it.
   2) A search button instead of the search bar; no camera button; no birthday banner; nothing asks for contacts.
   3) Emoji panel: the ordinary emoji and their categories fill the width.
@@ -23,7 +23,6 @@
   5) Tap a location in a chat: your map app opens. Attach → Location shows your coordinates before it sends.
   6) Attach shows a plain camera tile; the camera light comes on only after a tap and goes off on close. No Article or Contact.
   7) Record, lock, talk, tap Send mid-sentence: the pill waits, then the whole text goes. ↵ keeps its line break while you talk on.
-- [ ] 🤖 **Publish the Windows and any-distro Linux versions** `S`: waits for the ads answer below. Both built and passed their tests on 2026-12-23 (runs 51484931854 and 51484926474). Merge `feat/linux-portable` and `feat/windows` to `main`, remove both branch names from the workflow triggers, check the Releases, then post them with announce.yml; afterwards delete the `~/.cache/tg-*` worktrees and `~/.cache/telegram-custom`
 - [ ] 🤖 **Delete `~/.local/share/TelegramCustom.bak-7.2.5-20261223`** `S`: the profile from before 7.5.2 (784 MB); after a week of 7.5.2 working
 - [ ] 🤖 **Trust model on Android: check its first build** `S`: ported to 13.4.6 on `feat/trust-android-13.4.6`; if [run 51334553543](https://github.com/behdadmansouri/telegram-custom/actions/runs/51334553543) is red, fix what the compiler names in patch 0013
 - [ ] 🧍 **Trust model on Android: try the branch APK, then say merge** `S`: the artifact of that run installs over TG Custom; try the 13 steps in [docs/trust.md](docs/trust.md) → 4.3. Merging releases it to everyone
@@ -32,14 +31,15 @@
 - [ ] 🤖 **Spy essentials (desktop)** `L`: keep deleted + edited messages; storage question below
 - [ ] 🤖 **Message filters (desktop)** `L`: regex hide rules + hide-everything-from list
 
+- [ ] 🧍 **Desktop dictation: try Send, ↵ and a long sentence** `S`: say a long sentence and press Send at once; the whole sentence must arrive
+- [ ] 🤖 **Delete the `~/.cache/tg-*` worktrees and `~/.cache/telegram-custom`** `S`: once the Windows, Linux and desktop releases of 2026-12-24 are out
+
 ## 🔍 Verification
 - [ ] 🤖 **The laptop runs the newest desktop Release, with no build tree** - `desktop/install.sh --release` says "up to date"; `~/.cache/telegram-custom` absent.
 - [ ] 🤖 **Upstream bumps land by themselves** - Actions → upstream daily run; a new `update to X` shows up as a Release, or as an issue when a patch broke.
 - [ ] 🤖 **Each `main` release has an attestation and a channel post** - `gh attestation verify` on the APK; the post in the channel.
 
 ## 🤔 Needs your call
-- [ ] 🧍 **Should the version for other people show Telegram's official ads?** `S` `think`: hiding them breaks API terms 3.3, every copy uses the same key, and losing it stops the app for everyone. My pick: show them for others, keep yours ad-free on a separate key if possible
-- [ ] 🧍 **A new name before wide sharing** `S`: the terms (2.2-2.4) allow "Telegram" in a title only after "Unofficial", and no official logo
 - [ ] 🧍 **News feed: try it, then say if it goes** `S`: kept for now (2026-12-23), you will probably want it removed; its ads and reading reports are already cut: [what it sends](docs/upstream-privacy.md)
 - [ ] 🧍 **More hardening: which of these?** `S`: typing previews, secret-chat previews, static stickers in untrusted chats, local drafts, no Google libs: [plan](docs/Plan_telegram_custom.md) → batch 2 step 6
 - [ ] 🧍 **Spy essentials: encrypt the saved deleted messages?** `S` `think`: my pick is encrypted under the local passcode (AyuGram keeps them in plaintext)

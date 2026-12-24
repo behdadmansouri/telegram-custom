@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Bmans <24507877+behdadmansouri@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 07:05:42 -0500
+Subject: [PATCH] No birthday prompts
+
+---
+ Telegram/SourceFiles/data/components/promo_suggestions.cpp | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/Telegram/SourceFiles/data/components/promo_suggestions.cpp b/Telegram/SourceFiles/data/components/promo_suggestions.cpp
+index 2a6baf744..4d0a082cd 100644
+--- a/Telegram/SourceFiles/data/components/promo_suggestions.cpp
++++ b/Telegram/SourceFiles/data/components/promo_suggestions.cpp
+@@ -226,6 +226,9 @@ void PromoSuggestions::setTopPromoted(
+ }
+ 
+ bool PromoSuggestions::current(const QString &key) const {
++	if (key == u"BIRTHDAY_SETUP"_q || key == u"BIRTHDAY_CONTACTS_TODAY"_q) {
++		return false; // telegram-custom: no birthday prompts
++	}
+ 	if (key == u"BIRTHDAY_CONTACTS_TODAY"_q) {
+ 		if (_dismissedSuggestions.contains(key)) {
+ 			return false;
+-- 
+2.56.1
+

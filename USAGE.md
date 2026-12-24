@@ -19,6 +19,43 @@
 7. **Folder counter:** right-click a folder tab → Hide/Show unread counter.
 8. **Media trust:** chat ⋮ menu → the trust line (state first, then the action, e.g. "Untrusted · Trust this chat"). Numbers and switches: Settings → Advanced → Automatic media download → Media trust.
 9. **Hide Money or News:** Settings → Premium & extras → Show in the app. Both are shown unless you switch them off.
+10. **Dictation:** start a voice message and lock it. **↵** starts a new line. **Send** stops listening, finishes the last words, then sends; while it says "Finishing..." a second click sends what is there already. How it works: [docs/voice-to-text.md](docs/voice-to-text.md).
+
+## 🐧 Linux (any distro)
+For Ubuntu, Mint, Debian, Fedora and other 64-bit Intel/AMD distros. On a Manjaro/Arch machine that already has the build above, stay with that one: the installer refuses to mix them.
+1. **Install:** open a terminal, paste this line, press Enter. It downloads about 100 MB, checks it, and asks for no password.
+   ```bash
+   (curl -fsSL https://raw.githubusercontent.com/behdadmansouri/telegram-custom/main/install-linux.sh || wget -qO- https://raw.githubusercontent.com/behdadmansouri/telegram-custom/main/install-linux.sh) | sh
+   ```
+2. Open **Telegram Custom** from the app menu and log in. Its data is in `~/.local/share/TelegramCustom`, separate from the official app.
+3. **Update:** paste the same line again, then quit and reopen the app. It says "Up to date" when there is nothing new. It never updates by itself.
+4. **Something broke after an update:** go back to the version before.
+   ```bash
+   sh ~/.local/opt/telegram-custom-portable/install-linux.sh --rollback
+   ```
+5. **Uninstall:** quit the app first. Your login and chats stay on disk; add `--delete-data` at the end to delete them too (no undo).
+   ```bash
+   sh ~/.local/opt/telegram-custom-portable/install-linux.sh --uninstall
+   ```
+6. **A file you downloaded yourself** (a release page, a branch build's artifact): `sh install-linux.sh --file <the .tar.gz>`.
+
+Built by the **linux-portable** workflow the way upstream builds its official one (Rocky Linux 8), then started in Ubuntu, Debian and Fedora containers before it is released. The first build after upstream changes its build image takes about 1.5 hours longer.
+
+## 🪟 windows
+1. **Install:** Releases page → newest "Windows" release → `…-windows-x64-setup.exe`. Per user, no
+   administrator rights. It is not signed, so SmartScreen warns: check the SHA-256 against the release
+   page first (`Get-FileHash <file>` in PowerShell), or `gh attestation verify <file> -R behdadmansouri/telegram-custom`,
+   then More info → Run anyway. Portable: unpack the `.zip`, open `TelegramCustom.exe`.
+2. **Update:** run the newer installer over the old one; login and settings stay. The built-in updater is
+   compiled out, since it would install the official app.
+3. **Data:** `%APPDATA%\Telegram Custom` (portable: the unpacked folder). The official client's
+   `%APPDATA%\Telegram Desktop` is never used. Uninstalling removes our folder with the login in it.
+4. **`tg://` links** stay with the official app when it is installed. To switch: Windows Settings → Apps →
+   Default apps → Telegram Custom.
+5. **Build:** a push to `main` touching `desktop/` runs the **windows** workflow. The first run, and one after
+   upstream changes its libraries, takes many hours; if it ends with "libraries are not finished", rerun it and it
+   carries on. GitHub drops the library cache after 7 days without a build, and `main` cannot see the cache of a
+   feature branch; in both cases the libraries are built again.
 
 ## 📱 android
 1. **Download:** the repo's **Releases** page, newest "Android" release → the `.apk`. A push to
@@ -67,8 +104,8 @@ time: a failed `upstream/*` branch blocks the next until it is fixed (rerun ther
 - By hand: edit the pin (`android/UPSTREAM` line 1; `desktop/UPSTREAM` version + hashes) and push to `main`.
 
 ## 📣 announcements
-Every `main` release is posted to a Telegram channel by a bot (the file if under 50 MB, else a
-link, with what changed since the last release). Until both secrets exist the step skips with a
+Every `main` release is posted to a Telegram channel by a bot (the file itself, or a link if the
+upload fails, with what changed since the last release). Until both secrets exist the step skips with a
 notice and releases still publish. Setup:
 1. @BotFather → `/newbot` → keep the token it shows.
 2. Channel → Administrators → Add admin → the bot, with "Post messages".

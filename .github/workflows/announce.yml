@@ -30,7 +30,7 @@ jobs:
           [[ -n $tag ]] || { echo "::error::no $PLATFORM release yet"; exit 1; }
           echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
           # today's script, the release commit's patch list
-          cp .github/announce.sh "$RUNNER_TEMP/announce.sh"
+          cp .github/announce.sh .github/send-file.py "$RUNNER_TEMP/"
           git checkout -q "$(gh release view "$tag" --json targetCommitish -q .targetCommitish)"
           gh release download "$tag" -p '*.apk' -p '*.tar.gz' -p '*.exe' -D "$RUNNER_TEMP/out"
 
@@ -38,4 +38,6 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
         run: bash "$RUNNER_TEMP/announce.sh" "$PLATFORM" "$RELEASE_TAG" "$RUNNER_TEMP"/out/*

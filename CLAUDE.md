@@ -12,11 +12,15 @@ learned from AyuGram. Split out of `PC Manager ⚙️/` 2026-09-23.
   version Manjaro stable packages, on GitHub in a `manjarolinux/base` container (ccache-cached).
   Installs to `~/.local/opt/telegram-custom` (previous build kept as `.prev`), data in
   `~/.local/share/TelegramCustom`; the pacman `telegram-desktop` stays as fallback.
+- **Any-distro Linux build** (2026-12-23): `linux-portable.yml` uses upstream's own Rocky Linux 8 build image, made from the pinned tarball's Dockerfile (upstream's published image only follows its dev branch), updater off. One `.tar.gz` plus `install-linux.sh`, no AppImage: that needs FUSE and adds no menu entry. Same app id and data folder as the Manjaro build, so never both.
 - **Both platforms build on GitHub Actions only** (user, 2026-10-24: no build trees on the laptop;
   minutes are free for a public repo). The laptop installs the desktop Release with
   `desktop/install.sh --release`. A patch-writing source tree goes in `~/.cache/telegram-custom`
   (never under this folder: the space in "AI Projects" breaks gobject-introspection's libtool
   step) and is deleted once the patch is exported.
+- **Windows** (2026-12-23): x64, same pin and patches as Linux, upstream's own library recipe. Patch 0015 holds
+  every identity that could clash with the official app; its AppId GUID must equal the one in
+  `desktop/windows/setup.iss`. Unsigned; never tell people to switch a protection off.
 - **No ghost mode** (user, 2026-12-23): Telegram's [API terms](https://core.telegram.org/api/terms) §1.4 name it as forbidden, and accounts on unofficial apps are watched. No patch may hide read, online or typing status, or keep self-destructing media.
 - **Stories and similar channels stay visible; themes stay stock** (user, 2026-09-23). Purple is the
   logo only, generated at build time, and shows because the app runs under its own id
