@@ -7,7 +7,7 @@
   2) ☰ footer reads "Version 7.5.2 · b<run> – About"; the number matches the release tag's `-b<run>`.
   3) A bot's widget shows "Click to run", and scrolling or long-pressing over it still works.
   4) Settings → Premium & extras: turn Money and News off, both leave ☰ at once. No AI button in the message field with 3+ lines typed.
-- [ ] 🧍 **Phone: install Obtainium, add this repo, then look at TG Custom for 5 minutes** `S`: steps in [USAGE.md](USAGE.md) → android. Use 13.4.6 build 23 or newer (published 2026-12-23). Look for:
+- [ ] 🧍 **Phone: install Obtainium, add this repo, then look at TG Custom for 5 minutes** `S`: steps in [USAGE.md](USAGE.md) → android. Use 13.4.6 build 26 or newer (23 still has ghost mode) (published 2026-12-23). Look for:
   1) It installs next to the official app as TG Custom, purple icon.
   2) No ads; no Ghost mode row in Settings; long-press a folder tab → Hide unread counter; locked emoji gone from the picker.
   3) Settings footer ends "· TG Custom b<run>"; the number matches the release tag's `-b<run>`.
@@ -15,6 +15,7 @@
   5) Long-press send → Send and move to trash; after the upload one Android dialog asks to trash the originals.
   6) A bot's widget shows "Tap to run the widget", and scrolling or long-pressing over it still works.
   7) Settings → Premium & extras: turn Money and News off, both disappear. No AI button in the message field with 3+ lines typed.
+- [ ] 🤖 **Publish the Windows and any-distro Linux versions** `S`: waits for the ads answer below. Both built and passed their tests on 2026-12-23 (runs 51484931854 and 51484926474). Merge `feat/linux-portable` and `feat/windows` to `main`, remove both branch names from the workflow triggers, check the Releases, then post them with announce.yml; afterwards delete the `~/.cache/tg-*` worktrees and `~/.cache/telegram-custom`
 - [ ] 🤖 **Delete `~/.local/share/TelegramCustom.bak-7.2.5-20261223`** `S`: the profile from before 7.5.2 (784 MB); after a week of 7.5.2 working
 - [ ] 🤖 **Trust model on Android: check its first build** `S`: ported to 13.4.6 on `feat/trust-android-13.4.6`; if [run 51334553543](https://github.com/behdadmansouri/telegram-custom/actions/runs/51334553543) is red, fix what the compiler names in patch 0013
 - [ ] 🧍 **Trust model on Android: try the branch APK, then say merge** `S`: the artifact of that run installs over TG Custom; try the 13 steps in [docs/trust.md](docs/trust.md) → 4.3. Merging releases it to everyone
@@ -29,6 +30,8 @@
 - [ ] 🤖 **Each `main` release has an attestation and a channel post** - `gh attestation verify` on the APK; the post in the channel.
 
 ## 🤔 Needs your call
+- [ ] 🧍 **Should the version for other people show Telegram's official ads?** `S` `think`: hiding them breaks API terms 3.3, every copy uses the same key, and losing it stops the app for everyone. My pick: show them for others, keep yours ad-free on a separate key if possible
+- [ ] 🧍 **A new name before wide sharing** `S`: the terms (2.2-2.4) allow "Telegram" in a title only after "Unofficial", and no official logo
 - [ ] 🧍 **News feed: try it, then say if it goes** `S`: kept for now (2026-12-23), you will probably want it removed; its ads and reading reports are already cut: [what it sends](docs/upstream-privacy.md)
 - [ ] 🧍 **More hardening: which of these?** `S`: typing previews, secret-chat previews, static stickers in untrusted chats, local drafts, no Google libs: [plan](docs/Plan_telegram_custom.md) → batch 2 step 6
 - [ ] 🧍 **Spy essentials: encrypt the saved deleted messages?** `S` `think`: my pick is encrypted under the local passcode (AyuGram keeps them in plaintext)
